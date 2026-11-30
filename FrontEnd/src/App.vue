@@ -1,7 +1,7 @@
 <script setup>
 import { ref } from "vue";
 import StockAidLogin from "./components/StockAidLogin.vue";
-import HomeScreen from "./components/RealRaktar.vue"; // your home screen
+import HomeScreen from "./components/HomeView.vue"; // your home screen
 
 const loggedIn = ref(false);
 </script>
