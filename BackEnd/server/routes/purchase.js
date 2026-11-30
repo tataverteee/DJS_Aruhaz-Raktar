@@ -4,14 +4,11 @@ const router = Router()
 
 // Teljes cím: /api/purchase
 
-// Termék rendelése a raktárba
-// jog: product_order_to_warehouse
+// Vásárlói megrendelés rögzítése
+// jog: customer_order_create
+// futtathatja: eladó, admin
 router.post('/customerbuy', async (req, res) => {
-  res.json({ message: 'Dummy adat: itt a termék raktárba rendelésének végpontja.' })
+  res.json({ message: 'Dummy adat: itt a vásárlói megrendelés rögzítésének végpontja.' })
 })
-router.post('/itembuy', async (req, res) => {
-  res.json({ message: 'Dummy adat: itt a termék raktárba rendelésének végpontja.' })
-})
-
 
 export default router

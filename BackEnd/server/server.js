@@ -7,7 +7,8 @@ import User from './models/User.js' // felhasználó modell (users tábla)
 import stockRouter from './routes/stock.js'
 import itemsRouter from './routes/items.js'
 import purchaseRouter from './routes/purchase.js'
-import purchaseRouter from './routes/profiles.jss
+import profilesRouter from './routes/profiles.js'
+import statisticsRouter from './routes/statistics.js'
 
 const app = express()
 
