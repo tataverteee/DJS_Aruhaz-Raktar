@@ -1,11 +1,13 @@
 <script setup>
 import { ref, computed } from "vue";
+import { login } from "../api.js";
 
 // TODO: cseréld ki a logó tényleges elérési útjára
 const logoSrc = "./icons/logo.png";
 
 // A szülő komponens dönti el, mi történjen sikeres belépés után
 const emit = defineEmits(["login"]);
+// Successful login
 
 const username = ref("");
 const password = ref("");
@@ -44,25 +46,17 @@ async function onSubmit() {
 
   loading.value = true;
   try {
-    const res = await fetch("http://localhost:3000/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        username: username.value.trim(),
-        password: password.value,
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
+    const { ok, data } = await login(username.value.trim(), password.value);
 
-    if (!res.ok) {
+    if (!ok) {
       error.value = data.error || "Sikertelen bejelentkezés.";
       invalid.value = { user: true, pass: true };
       passInput.value?.focus();
       return;
     }
 
-    // Sikeres belépés
-    emit("login", data.user);
+    // Sikeres belépés – a token már el van mentve (api.js)
+    emit("login", { ...data.user, expiresAt: data.expiresAt });
   } catch {
     error.value = "A szerver nem érhető el.";
   } finally {

@@ -1,13 +1,38 @@
-# Manual API tests for server/server.js
+# Manual API tests for the backend (BackEnd/server/server.js)
 # VS Code: install "REST Client" (humao.rest-client), then click "Send Request"
 # above a request. JetBrains IDEs run .http files out of the box.
-# Start the server first:  npm run server   (or npm start)
+# Start the backend first:  cd BackEnd && npm start
 
 @baseUrl = http://localhost:3000
 
-### ---- general ---------------------------------------------------------------
+### ---- login: returns a token ------------------------------------------------
+# @name login
+POST {{baseUrl}}/api/login
+Content-Type: application/json
 
-GET {{baseUrl}}/api/login/users
+{ "username": "admin", "password": "admin" }
 
+###
+@token = {{login.response.body.token}}
 
+### ---- who am I --------------------------------------------------------------
+GET {{baseUrl}}/api/me
+Authorization: Bearer {{token}}
 
+### ---- protected endpoint (needs warehouse_stock_view) -----------------------
+GET {{baseUrl}}/api/stock
+Authorization: Bearer {{token}}
+
+### ---- without a token -> 401 ------------------------------------------------
+GET {{baseUrl}}/api/stock
+
+### ---- register a new user (admin only, password stored as plain text) -------
+POST {{baseUrl}}/api/users
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "username": "raktaros1", "password": "jelszo123", "role": "warehouse" }
+
+### ---- logout: deletes the token ---------------------------------------------
+POST {{baseUrl}}/api/logout
+Authorization: Bearer {{token}}

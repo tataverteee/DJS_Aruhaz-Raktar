@@ -62,6 +62,18 @@ npm run dev
 
 A Vite indításkor kiírja a helyi címet (általában `http://localhost:5173`).
 
+## Hitelesítés (token alapú)
+
+- `POST /api/login` `{ "username", "password" }` → `{ token, expiresAt, user }`
+- Minden további kéréshez: `Authorization: Bearer <token>` fejléc
+- `GET /api/me` – a tokenhez tartozó felhasználó
+- `POST /api/logout` – a token törlése
+- `POST /api/users` `{ "username", "password", "role" }` – új felhasználó (csak `user_register` joggal, pl. admin)
+
+A tokenek a `tokens` táblában vannak, alapból 8 óráig érvényesek (`TOKEN_TTL_HOURS` környezeti változóval állítható). A végpontokat a `server/permissions.js` szerinti szerepkör-jogosultságok védik (`guest`, `warehouse`, `manager`, `admin`); jogosultság nélkül 403, token nélkül 401 a válasz.
+
+A jelszavak a `users` táblában **sima szövegként** (plain text) vannak tárolva. Alap felhasználó: `admin` / `admin`.
+
 ## Tervek
 
 - Raktárkészlet-nyilvántartás (termékek, mennyiségek, helyek)

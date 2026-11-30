@@ -1,12 +1,33 @@
 <script setup>
-import { ref } from "vue";
+import { ref, onMounted, onUnmounted } from "vue";
 import StockAidLogin from "./components/StockAidLogin.vue";
-import HomeScreen from "./components/HomeView.vue"; // your home screen
+import HomeScreen from "./components/RealRaktar.vue"; // your home screen
+import { currentUser, logout } from "./api.js";
 
-const loggedIn = ref(false);
+const user = ref(null);
+const checking = ref(true);
+
+// Oldal betöltésekor: ha van érvényes token, nem kell újra belépni
+onMounted(async () => {
+  user.value = await currentUser();
+  checking.value = false;
+  window.addEventListener("auth-expired", onExpired);
+});
+onUnmounted(() => window.removeEventListener("auth-expired", onExpired));
+
+function onExpired() {
+  user.value = null;
+}
+
+async function onLogout() {
+  await logout();
+  user.value = null;
+}
 </script>
 
 <template>
-  <HomeScreen v-if="loggedIn" />
-  <StockAidLogin v-else @login="loggedIn = true" />
+  <template v-if="!checking">
+    <HomeScreen v-if="user" :user="user" @logout="onLogout" />
+    <StockAidLogin v-else @login="user = $event" />
+  </template>
 </template>
