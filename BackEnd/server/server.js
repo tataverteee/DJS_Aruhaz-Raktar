@@ -8,9 +8,25 @@ import stockRouter from './routes/stock.js'
 import itemsRouter from './routes/items.js'
 import purchaseRouter from './routes/purchase.js'
 import profilesRouter from './routes/profiles.js'
-import statisticsRouter from './routes/statistics.js'
+
+
+
 
 const app = express()
+
+
+
+
+
+import path from 'path'
+import { fileURLToPath } from 'url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
+app.use(express.static(path.join(__dirname, 'public')))
+
+
+
 
 app.use(cors()) // minden origin-t engedélyez (fejlesztéshez)
 app.use(express.json()) // a JSON kérés törzsét beolvassa a req.body-ba

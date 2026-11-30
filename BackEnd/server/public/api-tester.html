@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API tesztelő</title>
+<style>
+  :root { --bg:#fff; --panel:#f5f5f4; --text:#1c1917; --muted:#78716c; --line:#d6d3d1; --accent:#2563eb; --ok:#16a34a; --err:#dc2626; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1c1917; --panel:#292524; --text:#f5f5f4; --muted:#a8a29e; --line:#44403c; --accent:#60a5fa; --ok:#4ade80; --err:#f87171; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.4 system-ui,sans-serif; background:var(--bg); color:var(--text); display:flex; height:100vh; }
+  aside { width:300px; overflow-y:auto; border-right:1px solid var(--line); background:var(--panel); padding:12px; flex-shrink:0; }
+  main { flex:1; overflow-y:auto; padding:16px; min-width:0; }
+  h1 { font-size:16px; margin:0 0 10px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:14px 0 4px; }
+  .ep { display:flex; gap:8px; align-items:center; padding:6px 8px; border-radius:6px; cursor:pointer; word-break:break-all; }
+  .ep:hover, .ep.active { background:var(--line); }
+  .m { font:700 11px monospace; padding:2px 6px; border-radius:4px; color:#fff; flex-shrink:0; }
+  .m.GET { background:#16a34a; } .m.POST { background:#2563eb; }
+  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 3px; }
+  input, textarea { width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--text); font:13px monospace; }
+  textarea { min-height:90px; resize:vertical; }
+  button { padding:8px 14px; border:0; border-radius:6px; background:var(--accent); color:#fff; font-weight:600; cursor:pointer; }
+  button.sec { background:var(--line); color:var(--text); }
+  .row { display:flex; gap:8px; margin-top:12px; }
+  pre { background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:10px; overflow:auto; max-height:360px; margin:6px 0 0; white-space:pre-wrap; word-break:break-word; }
+  .badge { font-size:12px; color:var(--muted); }
+  .st-ok { color:var(--ok); font-weight:700; } .st-err { color:var(--err); font-weight:700; }
+  table { width:100%; border-collapse:collapse; margin-top:8px; }
+  td, th { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); font-size:13px; }
+  @media (max-width:700px) { body { flex-direction:column; height:auto; } aside { width:100%; max-height:40vh; } }
+</style>
+</head>
+<body>
+<aside>
+  <h1>API tesztelő</h1>
+  <div id="list"></div>
+</aside>
+<main>
+  <label>Alap URL</label>
+  <input id="base" value="http://localhost:3000">
+  <label>Fejlécek (JSON, pl. Authorization)</label>
+  <textarea id="headers" style="min-height:60px">{ "Authorization": "Bearer " }</textarea>
+  <div class="row"><button class="sec" id="all">Összes futtatása</button></div>
+  <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+  <div id="detail"><p class="badge">Válassz egy végpontot a bal oldalon.</p></div>
+  <div id="summary"></div>
+</main>
+
+<script>
+const EP = [
+  ['Termékek',      'GET',  '/api/items',                    'product_stock_view',          'eladó, admin', ''],
+  ['Termékek',      'POST', '/api/items/:id',                'product_list_edit',           'admin', '{}'],
+  ['Termékek',      'POST', '/api/items/types/:id',          'product_type_list_edit',      'admin', '{}'],
+  ['Profilok',      'GET',  '/api/profiles/customers',       'customer_data_create',        'eladó, admin', ''],
+  ['Profilok',      'POST', '/api/profiles/customers/upload','customer_data_create',        'eladó, admin', '{}'],
+  ['Profilok',      'POST', '/api/profiles/users/register',  'user_register',               'admin', '{}'],
+  ['Vásárlás',      'POST', '/api/purchase/customerbuy',     'customer_order_create',       'eladó, admin', '{}'],
+  ['Statisztika',   'GET',  '/api/statistics',               'statistics_manage',           'admin', ''],
+  ['Raktár',        'GET',  '/api/stock',                    'warehouse_stock_view',        'raktáros, admin', ''],
+  ['Raktár',        'POST', '/api/stock/order',              'product_order_to_warehouse',  'admin', '{}'],
+  ['Raktár',        'POST', '/api/stock/movein',             'goods_receipt_create',        'raktáros, admin', '{}'],
+  ['Raktár',        'POST', '/api/stock/moveout',            'goods_issue_create',           'raktáros, admin', '{}'],
+  ['Raktár',        'POST', '/api/stock/movement',           'goods_movement_create',       'raktáros, admin', '{}'],
+].map(([group, method, path, perm, roles, body]) => ({ group, method, path, perm, roles, body, params: {} }));
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let current = null;
+
+function renderList() {
+  let html = '', last = '';
+  EP.forEach((e, i) => {
+    if (e.group !== last) { html += `<h2>${esc(e.group)}</h2>`; last = e.group; }
+    html += `<div class="ep${current === e ? ' active' : ''}" data-i="${i}"><span class="m ${e.method}">${e.method}</span><span>${esc(e.path)}</span></div>`;
+  });
+  $('list').innerHTML = html;
+}
+
+function paramNames(path) { return [...path.matchAll(/:(\w+)/g)].map(m => m[1]); }
+function buildUrl(e) {
+  const p = e.path.replace(/:(\w+)/g, (_, n) => encodeURIComponent(e.params[n] ?? '1'));
+  return $('base').value.replace(/\/$/, '') + p;
+}
+
+function renderDetail() {
+  const e = current;
+  const names = paramNames(e.path);
+  $('detail').innerHTML = `
+    <div><span class="m ${e.method}">${e.method}</span> <b>${esc(e.path)}</b></div>
+    <div class="badge">jog: ${esc(e.perm)} · futtathatja: ${esc(e.roles)}</div>
+    ${names.map(n => `<label>Útvonal paraméter: ${esc(n)}</label><input data-param="${esc(n)}" value="${esc(e.params[n] ?? '1')}">`).join('')}
+    ${e.method === 'POST' ? `<label>Törzs (JSON)</label><textarea id="body">${esc(e.body)}</textarea>` : ''}
+    <div class="row"><button id="send">Küldés</button></div>
+    <div id="out"></div>`;
+  $('detail').querySelectorAll('[data-param]').forEach(inp => inp.oninput = () => e.params[inp.dataset.param] = inp.value);
+  $('send').onclick = async () => {
+    if (e.method === 'POST') e.body = $('body').value;
+    const r = await call(e);
+    $('out').innerHTML = `<p class="${r.ok ? 'st-ok' : 'st-err'}">${esc(r.status)} · ${r.ms} ms</p><pre>${esc(r.text)}</pre>`;
+  };
+}
+
+async function call(e) {
+  let headers = {};
+  try { headers = JSON.parse($('headers').value || '{}'); } catch { return { ok:false, status:'Hibás fejléc JSON', ms:0, text:'' }; }
+  const opts = { method: e.method, headers: { ...headers } };
+  if (e.method === 'POST') { opts.headers['Content-Type'] = 'application/json'; opts.body = e.body || '{}'; }
+  const t0 = performance.now();
+  try {
+    const res = await fetch(buildUrl(e), opts);
+    const raw = await res.text();
+    let text = raw;
+    try { text = JSON.stringify(JSON.parse(raw), null, 2); } catch {}
+    return { ok: res.ok, status: `${res.status} ${res.statusText}`, ms: Math.round(performance.now() - t0), text };
+  } catch (err) {
+    return { ok:false, status:'Hálózati hiba (CORS? fut a szerver?)', ms: Math.round(performance.now() - t0), text: String(err) };
+  }
+}
+
+$('list').onclick = ev => {
+  const row = ev.target.closest('.ep');
+  if (!row) return;
+  current = EP[row.dataset.i];
+  renderList(); renderDetail();
+};
+
+$('all').onclick = async () => {
+  $('summary').innerHTML = '<p class="badge">Futtatás…</p>';
+  let rows = '';
+  for (const e of EP) {
+    const r = await call(e);
+    rows += `<tr><td><span class="m ${e.method}">${e.method}</span></td><td>${esc(e.path)}</td><td class="${r.ok ? 'st-ok' : 'st-err'}">${esc(r.status)}</td><td>${r.ms} ms</td></tr>`;
+  }
+  $('summary').innerHTML = `<h2>Összes végpont</h2><table><tr><th></th><th>Útvonal</th><th>Státusz</th><th>Idő</th></tr>${rows}</table>`;
+};
+
+renderList();
+</script>
+</body>
+</html>
