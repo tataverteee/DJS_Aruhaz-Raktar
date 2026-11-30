@@ -1,8 +1,39 @@
 <script setup>
+import { apiFetch } from '../api.js'
+
+// A bejelentkezett felhasználó (App.vue adja át), kijelentkezéskor "logout" esemény
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+
+const props = defineProps({ user: { type: Object, required: true } })
+const emit = defineEmits(['logout'])
+
+// Ticks every second, so the countdown recalculates
+const now = ref(Date.now())
+let timer
+onMounted(() => {
+  timer = setInterval(() => {
+    now.value = Date.now()
+    if (remainingMs.value <= 0) emit('logout') // log out automatically when the token expires
+  }, 1000)
+})
+onUnmounted(() => clearInterval(timer))
+
+const remainingMs = computed(() => new Date(props.user.expiresAt) - now.value)
+
+// Format as h:mm:ss
+const remaining = computed(() => {
+  const s = Math.max(0, Math.floor(remainingMs.value / 1000))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = s % 60
+  return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+})
+
 async function openBox() {
-  const res = await fetch('/api/message')
-  const data = await res.json()
-  alert(data.message)
+  // Példa védett hívásra: a token automatikusan bekerül a fejlécbe
+  const res = await apiFetch('/api/items')
+  const data = await res.json().catch(() => ({}))
+  alert(data.message || data.error)
 }
 </script>
 
@@ -23,12 +54,16 @@ async function openBox() {
       </ul>
 
       <div class="fejlec-felhasznaloi-dolog">
-        <span class="user-badge manager">Kevin Papp (MANAGER)</span> <!--(template)-->
+       <span class="user-badge" :class="user.role">{{ user.username }} ({{ user.role.toUpperCase() }})</span>
+<span class="token-timer" :class="{ warning: remainingMs < 5 * 60 * 1000 }"
+      :title="'Session expires: ' + new Date(user.expiresAt).toLocaleString()">
+  ⏱ {{ remaining }}
+</span>
         <span>|</span>
         <button type="button" id="regisztracio-gomb" @click="openBox">REGISZTRÁCIÓ</button>
         
         <span>|</span>
-        <button type="button" id="bejelentkezes-gomb">BEJELENTKEZÉS</button>
+        <button type="button" id="bejelentkezes-gomb" @click="$emit('logout')">KIJELENTKEZÉS</button>
         <span>|</span>
         <a href="#">BEÁLLÍTÁSOK</a>
         
