@@ -1,4 +1,5 @@
 <script setup>
+import AppHeader from './AppHeader.vue'
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 
 // App.vue-ból jön: { userId, username, role, permissions, expiresAt }
@@ -53,32 +54,8 @@ const cards = [
 
 <template>
   <div class="home">
-    <header class="bar">
-      <button class="sq" aria-label="Menü">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 7h16M4 12h16M4 17h16" />
-        </svg>
-      </button>
 
-      <router-link to="/" class="brand" aria-label="StockAid főoldal">
-        <img src="./icons/logo.png" alt="StockAid – Warehouse Management" />
-      </router-link>
-
-      <div class="right">
-        <span class="token-timer" :class="{ warning: remainingMs < 5 * 60 * 1000 }"
-          :title="'Session expires: ' + new Date(user.expiresAt).toLocaleString()">
-          ⏱ {{ remaining }}
-        </span>
-
-        <button class="sq gear" aria-label="Beállítások">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="3.2" />
-            <path
-              d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h0a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5h0a1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v0a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
-          </svg>
-        </button>
-      </div>
-    </header>
+    <AppHeader />
 
     <section class="hero">
       <h1>Üdvözöllek {{ user.username }}</h1>
