@@ -36,9 +36,7 @@ const lapit = (u) => ({
 })
 
 const pontszam = (r) => r.egyezes.reduce((s, k) => s + SULY[k], 0)
-import { requirePermission, publicUser } from '../auth.js'
-import { ROLE_PERMISSIONS } from '../permissions.js'
-import User from '../models/User.js'
+
 
 const router = Router()
 

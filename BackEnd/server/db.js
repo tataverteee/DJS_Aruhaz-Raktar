@@ -11,3 +11,4 @@ const sequelize = new Sequelize({
 })
 
 export default sequelize
+export { sequelize } // a models/index.js nevesített importtal kéri

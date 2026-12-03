@@ -4,6 +4,8 @@
 # Start the backend first:  cd BackEnd && npm start
 
 @baseUrl = http://localhost:3000
+# Fix fejlesztői token: a backend induláskor létrehozza az admin felhasználóhoz (server.js, DEV_TOKEN)
+@token = 69420
 
 ### ---- login: returns a token ------------------------------------------------
 # @name login
@@ -12,8 +14,9 @@ Content-Type: application/json
 
 { "username": "admin", "password": "admin" }
 
-###
-@token = {{login.response.body.token}}
+# Ha a login által adott tokent akarod használni, vedd ki a # jelet a következő sor elől
+# (ez felülírja a fenti 69420-at):
+# @token = {{login.response.body.token}}
 
 ### ---- who am I --------------------------------------------------------------
 GET {{baseUrl}}/api/me
@@ -34,5 +37,6 @@ Content-Type: application/json
 { "username": "raktaros1", "password": "jelszo123", "role": "warehouse" }
 
 ### ---- logout: deletes the token ---------------------------------------------
+# Figyelem: ez a 69420-at is törli – a backend újraindításakor újra létrejön.
 POST {{baseUrl}}/api/logout
 Authorization: Bearer {{token}}

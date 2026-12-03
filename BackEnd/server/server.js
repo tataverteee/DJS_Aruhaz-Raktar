@@ -2,7 +2,7 @@ import express from 'express'
 import cors from 'cors' // engedi, hogy a frontend (másik port) hívhassa a backendet
 import sequelize from './db.js' // adatbázis-kapcsolat
 import User from './models/User.js' // felhasználó modell (users tábla, plain text jelszó)
-import './models/Token.js' // token modell (tokens tábla) – a sync() miatt kell betölteni
+import Token from './models/Token.js' // token modell (tokens tábla)
 import { ROLE_PERMISSIONS } from './permissions.js'
 import {
   createToken,
@@ -197,6 +197,15 @@ const [admin] = await User.findOrCreate({
   defaults: { password: 'admin', role: 'admin' },
 })
 if (admin.role !== 'admin') await admin.update({ role: 'admin' })
+
+// Fejlesztői token (pl. a FrontEnd/test.http-hez): fix érték, az admin felhasználóhoz tartozik,
+// nem jár le, és minden indításkor újra létrejön (akkor is, ha a logout törölte).
+// Felülírható a DEV_TOKEN környezeti változóval; éles módban (NODE_ENV=production) nincs.
+const DEV_TOKEN = process.env.DEV_TOKEN ?? '69420'
+if (DEV_TOKEN && process.env.NODE_ENV !== 'production') {
+  await Token.upsert({ token: DEV_TOKEN, userId: admin.userId, expiresAt: new Date('2099-12-31') })
+  console.log(`Fejlesztői token aktív: ${DEV_TOKEN} (admin)`)
+}
 
 // Lejárt tokenek takarítása indításkor és óránként
 await deleteExpiredTokens()
