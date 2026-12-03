@@ -1,7 +1,9 @@
 import { Op } from 'sequelize'
-import { requirePermission } from '../auth.js'
-import { Ugyfel, Varos, Megye } from '../models/index.js'
 import { Router } from 'express'
+import { requirePermission, publicUser } from '../auth.js'
+import { ROLE_PERMISSIONS } from '../permissions.js'
+import { Ugyfel, Varos, Megye } from '../models/index.js'
+import User from '../models/User.js'
 
 // Az űrlap mezőnevei -> az Ugyfel modell oszlopai (a városos mezők a kapcsolt táblából jönnek)
 const OSZLOP = {
@@ -34,6 +36,7 @@ const lapit = (u) => ({
 })
 
 const pontszam = (r) => r.egyezes.reduce((s, k) => s + SULY[k], 0)
+
 
 const router = Router()
 
@@ -82,58 +85,42 @@ router.get('/customers', requirePermission('customer_data_create'), async (req, 
 
 // Vásárlói adatok rögzítése (feltöltés); ha van id a törzsben, a meglévő ügyfelet módosítja
 // jog: customer_data_create
-// futtathatja: Vendég, Admin
+// futtathatja: vendég, admin
 router.post('/customers/upload', requirePermission('customer_data_create'), async (req, res) => {
-  const b = req.body ?? {}
-  try {
-    // a varosid nem az űrlapból jön: irányítószám + város alapján keressük meg
-    const varos = await Varos.findOne({
-      where: { irszam: String(b.irsz ?? '').trim(), varos: String(b.varos ?? '').trim() },
-      include: [{ model: Megye, as: 'megye' }],
-    })
-    if (!varos) {
-      return res.status(400).json({ error: 'Ismeretlen irányítószám/város páros' })
-    }
-    if (b.megye && String(b.megye).trim().toLowerCase() !== varos.megye.megye.toLowerCase()) {
-      return res.status(400).json({ error: `A(z) ${varos.varos} megyéje ${varos.megye.megye}` })
-    }
-
-    const adat = {
-      cegnev: b.cegnev?.trim() || null,
-      nev: b.nev?.trim(),
-      varosid: varos.id,
-      cim: b.utca?.trim() || null,
-      adoszam: b.adoszam?.trim() || null,
-      email: b.email?.trim(),
-      telefonszam: b.telefon?.trim(),
-    }
-
-    if (b.id) {
-      const meglevo = await Ugyfel.findByPk(b.id)
-      if (!meglevo) return res.status(404).json({ error: 'Nincs ilyen ügyfél' })
-      await meglevo.update(adat)
-      return res.json({ id: meglevo.id })
-    }
-
-    const uj = await Ugyfel.create(adat)
-    res.status(201).json({ id: uj.id })
-  } catch (err) {
-    if (err.name === 'SequelizeValidationError') {
-      return res.status(400).json({ error: err.errors.map((e) => e.message).join('; ') })
-    }
-    console.error(err)
-    res.status(500).json({ error: 'Adatbázis hiba' })
+  console.log('Router got request to upload customer data', req.body)
+  const { name, email, phone, address } = req.body ?? {}
+  if (typeof name !== 'string' || !name.trim()) {
+    return res.status(400).json({ error: 'Add meg a vásárló nevét.' })
   }
+  res.status(201).json({
+    message: 'Dummy adat: itt a vásárlói adatok rögzítése történik.',
+    customer: { name: name.trim(), email, phone, address },
+  })
 })
 
 // --- Felhasználók ---
 
-// Új felhasználó regisztrálása
+// Új felhasználó regisztrálása (a jelszó sima szövegként kerül az adatbázisba).
+// Külön exportálva, mert a server.js-ben lévő /api/users is ezt használja.
+export async function registerUser(req, res) {
+  console.log('Router got request to register new user')
+  const { username, password, role = 'guest' } = req.body ?? {}
+  if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
+    return res.status(400).json({ error: 'Add meg a felhasználónevet és a jelszót.' })
+  }
+  if (!Object.hasOwn(ROLE_PERMISSIONS, role)) {
+    return res.status(400).json({ error: `Ismeretlen szerepkör: ${role}` })
+  }
+  if (await User.findOne({ where: { username: username.trim() } })) {
+    return res.status(409).json({ error: 'Ez a felhasználónév már foglalt.' })
+  }
+
+  const user = await User.create({ username: username.trim(), password, role })
+  res.status(201).json({ user: publicUser(user) })
+}
+
 // jog: user_register
 // futtathatja: admin
-router.post('/users/register', async (req, res) => {
-  console.log('Router got request to register new user')
-  res.json({ message: 'Dummy adat: itt az új felhasználó regisztrálásának végpontja.' })
-})
+router.post('/users/register', requirePermission('user_register'), registerUser)
 
 export default router

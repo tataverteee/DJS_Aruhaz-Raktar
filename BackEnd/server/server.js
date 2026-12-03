@@ -2,7 +2,7 @@ import express from 'express'
 import cors from 'cors' // engedi, hogy a frontend (másik port) hívhassa a backendet
 import sequelize from './db.js' // adatbázis-kapcsolat
 import User from './models/User.js' // felhasználó modell (users tábla, plain text jelszó)
-import './models/Token.js' // token modell (tokens tábla) – a sync() miatt kell betölteni
+import Token from './models/Token.js' // token modell (tokens tábla)
 import { ROLE_PERMISSIONS } from './permissions.js'
 import {
   createToken,
@@ -66,12 +66,14 @@ app.post('/api/logout', requireAuth, async (req, res) => {
 })
 
 // A tokenhez tartozó felhasználó lekérdezése (pl. oldal újratöltésekor)
+// Userstory #3: A felhasználó lekérdezheti a saját adatait.
 app.get('/api/me', requireAuth, (req, res) => {
   res.json({ user: publicUser(req.user), expiresAt: req.token.expiresAt })
 })
 
 // Új felhasználó regisztrálása (a jelszó sima szövegként kerül az adatbázisba)
 // jog: user_register
+// userstory #4: Az adminisztrátor új felhasználót regisztrálhat a rendszerbe.
 app.post('/api/users', requirePermission('user_register'), async (req, res) => {
   const { username, password, role = 'guest' } = req.body ?? {}
   if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
@@ -91,9 +93,86 @@ app.post('/api/users', requirePermission('user_register'), async (req, res) => {
 // ---- Védett API-k (minden végponthoz érvényes token kell) ---------------------
 
 // Az /api/stock, /api/items és /api/purchase alatti kéréseket a saját router kezeli
+// Userstory #5: A felhasználó lekérdezheti a raktárkészletet
 app.use('/api/stock', stockRouter)
+// Userstory #6: A felhasználó lekérdezheti a termékeket
 app.use('/api/items', itemsRouter)
+// Userstory #7: A felhasználó rendelhet terméket a raktárba
 app.use('/api/purchase', purchaseRouter)
+
+
+// Vásárlói megrendelés rögzítése
+// jog: customer_order_create
+// futtathatja: vendég, admin
+// Userstory #8: A felhasználó a vásárló megrendelését rögzíti.
+app.post('/api/orders', requirePermission('customer_order_create'), async (req, res) => {
+  console.log('Got request to create customer order', req.body)
+  const { customerId, items } = req.body ?? {}
+  if (!customerId || !Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Add meg a vásárlót (customerId) és a tételeket (items).' })
+  }
+  res.status(201).json({
+    message: 'Dummy adat: itt a vásárlói megrendelés rögzítése történik.',
+    order: { customerId, items, createdBy: req.user.username },
+  })
+})
+
+// Vásárlói adatok lekérdezése
+// jog: customer_data_create
+// futtathatja: vendég, admin
+// Userstory #9: A felhasználó lekérdezi a vásárlók adatait.
+app.get('/api/customers', requirePermission('customer_data_create'), async (req, res) => {
+  console.log('Got request to get customer list')
+  res.json({ message: 'Dummy adat: itt a vásárlók listája jelenik meg.' })
+})
+
+// Vásárlói adatok rögzítése
+// jog: customer_data_create
+// futtathatja: vendég, admin
+// Userstory #10: A felhasználó a vásárló adatait rögzíti.
+app.post('/api/customers', requirePermission('customer_data_create'), async (req, res) => {
+  console.log('Got request to create customer', req.body)
+  const { name, email, phone, address } = req.body ?? {}
+  if (typeof name !== 'string' || !name.trim()) {
+    return res.status(400).json({ error: 'Add meg a vásárló nevét.' })
+  }
+  res.status(201).json({
+    message: 'Dummy adat: itt a vásárló adatainak rögzítése történik.',
+    customer: { name: name.trim(), email, phone, address },
+  })
+})
+
+// Statisztikai adatok megtekintése
+// jog: statistics_manage
+// futtathatja: menedzser, admin
+// Userstory #11: A felhasználó statisztikai adatokat tekint meg.
+app.get('/api/statistics', requirePermission('statistics_manage'), async (req, res) => {
+  console.log('Got request to get statistics')
+  res.json({ message: 'Dummy adat: itt a statisztikai adatok jelennek meg.' })
+})
+
+// Kimutatások listájának megtekintése
+// jog: statistics_manage
+// futtathatja: menedzser, admin
+// Userstory #12: A felhasználó kimutatásokat tekint meg.
+app.get('/api/reports', requirePermission('statistics_manage'), async (req, res) => {
+  console.log('Got request to get reports')
+  res.json({ message: 'Dummy adat: itt a kimutatások listája jelenik meg.' })
+})
+
+// Új kimutatás készítése
+// jog: statistics_manage
+// futtathatja: menedzser, admin
+// Userstory #13: A felhasználó kimutatást készít.
+app.post('/api/reports', requirePermission('statistics_manage'), async (req, res) => {
+  console.log('Got request to create report', req.body)
+  const { type, from, to } = req.body ?? {}
+  if (!type) return res.status(400).json({ error: 'Add meg a kimutatás típusát (type).' })
+  res.status(201).json({
+    message: 'Dummy adat: itt egy új kimutatás készül.',
+    report: { type, from, to, createdBy: req.user.username },
+  })
+})
 
 // Hibakezelő: váratlan hiba esetén 500-as válasz
 app.use((err, req, res, next) => {
@@ -118,6 +197,15 @@ const [admin] = await User.findOrCreate({
   defaults: { password: 'admin', role: 'admin' },
 })
 if (admin.role !== 'admin') await admin.update({ role: 'admin' })
+
+// Fejlesztői token (pl. a FrontEnd/test.http-hez): fix érték, az admin felhasználóhoz tartozik,
+// nem jár le, és minden indításkor újra létrejön (akkor is, ha a logout törölte).
+// Felülírható a DEV_TOKEN környezeti változóval; éles módban (NODE_ENV=production) nincs.
+const DEV_TOKEN = process.env.DEV_TOKEN ?? '69420'
+if (DEV_TOKEN && process.env.NODE_ENV !== 'production') {
+  await Token.upsert({ token: DEV_TOKEN, userId: admin.userId, expiresAt: new Date('2099-12-31') })
+  console.log(`Fejlesztői token aktív: ${DEV_TOKEN} (admin)`)
+}
 
 // Lejárt tokenek takarítása indításkor és óránként
 await deleteExpiredTokens()

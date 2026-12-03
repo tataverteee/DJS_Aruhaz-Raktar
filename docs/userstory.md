@@ -31,12 +31,13 @@
 ## Raktáros – profil
 
 - A felhasználó bejelentkezik
-- A felhasználó lekérdezi a raktárkészletet
-- A felhasználó áru átvételt rögzít
+- A felhasználó látja a teljesítésre váró megrendeléseket
 - A felhasználó áru kiadást rögzít
+- A felhasználó áru átvételt rögzít
+- A felhasználó lekérdezi a raktárkészletet
 - A felhasználó a raktárban lévő áru mozgatását rögzíti
 
----
+--- 
 
 ## Admin – profil
 
