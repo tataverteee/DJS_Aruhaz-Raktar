@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from "vue";
 import StockAidLogin from "./components/StockAidLogin.vue";
-import HomeScreen from "./components/UgyfelRogzites.vue"; // your home screen
+import HomeScreen from "./components/HomeView.vue"; // your home screen
 import { currentUser, logout } from "./api.js";
 
 const user = ref(null);
