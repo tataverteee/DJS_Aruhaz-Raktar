@@ -44,6 +44,7 @@ app.use(express.json()) // a JSON kérés törzsét beolvassa a req.body-ba
 
 // Bejelentkezés: ha van ilyen username + password páros (sima szöveges egyezés),
 // új tokent ad vissza a felhasználó adataival együtt.
+// Userstory #1: A felhasználó bejelentkezhet a rendszerbe a felhasználónevével és jelszavával.
 app.post('/api/login', async (req, res) => {
   const { username, password } = req.body ?? {}
   if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
@@ -58,6 +59,7 @@ app.post('/api/login', async (req, res) => {
 })
 
 // Kijelentkezés: a használt token törlése az adatbázisból
+// Userstory #2: A felhasználó kijelentkezhet a rendszerből.
 app.post('/api/logout', requireAuth, async (req, res) => {
   await req.token.destroy()
   res.json({ message: 'Sikeres kijelentkezés.' })
