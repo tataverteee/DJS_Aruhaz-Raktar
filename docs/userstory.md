@@ -4,7 +4,7 @@
 
 | Funkció | Vendég | Raktáros | Admin |
 |---------|:------:|:--------:|:-----:|
-| Termékkészlet lekérdezése | ✅ | ❌ | ✅ |
+| Termékkészlet lekérdezése | ✅ | ❌ | ✅ | 
 | Vásárlói megrendelés rögzítése | ✅ | ❌ | ✅ |
 | Vásárlói adatok rögzítése | ✅ | ❌ | ✅ |
 | Raktárkészlet lekérdezése | ❌ | ✅ | ✅ |
