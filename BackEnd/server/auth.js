@@ -5,7 +5,7 @@ import User from './models/User.js'
 import { hasPermission, ROLE_PERMISSIONS } from './permissions.js'
 
 // Token élettartama (alapból 8 óra, a TOKEN_TTL_HOURS környezeti változóval állítható)
-const TOKEN_TTL_MS = (Number(process.env.TOKEN_TTL_HOURS) || 10)/* * 60 * 60*/ * 1000
+const TOKEN_TTL_MS = (Number(process.env.TOKEN_TTL_HOURS) || 30) * /*60 * 60*/ 1000
 
 // A kliensnek visszaküldött felhasználói adatok (jelszó NÉLKÜL)
 export function publicUser(user) {
