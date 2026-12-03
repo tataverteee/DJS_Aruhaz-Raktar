@@ -7,6 +7,11 @@
 # Fix fejlesztői token: a backend induláskor létrehozza az admin felhasználóhoz (server.js, DEV_TOKEN)
 @token = 69420
 
+
+############################################################################
+#  HITELESÍTÉS
+############################################################################
+
 ### ---- login: returns a token ------------------------------------------------
 # @name login
 POST {{baseUrl}}/api/login
@@ -16,25 +21,249 @@ Content-Type: application/json
 
 # Ha a login által adott tokent akarod használni, vedd ki a # jelet a következő sor elől
 # (ez felülírja a fenti 69420-at):
-# @token = {{login.response.body.token}}
+#@token = {{login.response.body.token}}
+
+### ---- login hibás jelszóval -> 401 ------------------------------------------
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "rossz" }
+
+### ---- login hiányzó adatokkal -> 400 ----------------------------------------
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{ "username": "admin" }
 
 ### ---- who am I --------------------------------------------------------------
 GET {{baseUrl}}/api/me
 Authorization: Bearer {{token}}
 
-### ---- protected endpoint (needs warehouse_stock_view) -----------------------
-GET {{baseUrl}}/api/stock
-Authorization: Bearer {{token}}
-
 ### ---- without a token -> 401 ------------------------------------------------
-GET {{baseUrl}}/api/stock
+GET {{baseUrl}}/api/me
 
-### ---- register a new user (admin only, password stored as plain text) -------
+### ---- rossz tokennel -> 401 -------------------------------------------------
+GET {{baseUrl}}/api/me
+Authorization: Bearer nincs-ilyen-token
+
+
+############################################################################
+#  FELHASZNÁLÓK  (jog: user_register – admin)
+############################################################################
+
+### ---- register a new user (password stored as plain text) -------------------
 POST {{baseUrl}}/api/users
 Authorization: Bearer {{token}}
 Content-Type: application/json
 
 { "username": "raktaros1", "password": "jelszo123", "role": "warehouse" }
+
+### ---- register: foglalt felhasználónév -> 409 -------------------------------
+POST {{baseUrl}}/api/users
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "username": "admin", "password": "valami" }
+
+### ---- register: ismeretlen szerepkör -> 400 ---------------------------------
+POST {{baseUrl}}/api/users
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "username": "valaki", "password": "valami", "role": "fonok" }
+
+
+############################################################################
+#  RAKTÁR  /api/stock
+############################################################################
+
+### ---- raktárkészlet lekérdezése (warehouse_stock_view) ----------------------
+GET {{baseUrl}}/api/stock
+Authorization: Bearer {{token}}
+
+### ---- termék rendelése a raktárba (product_order_to_warehouse) --------------
+# FIGYELEM: ezen a végponton jelenleg nincs jogosultság-ellenőrzés
+POST {{baseUrl}}/api/stock/order
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "productId": 1, "quantity": 10 }
+
+### ---- áru átvétel (goods_receipt_create) ------------------------------------
+POST {{baseUrl}}/api/stock/movein
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "productId": 1, "quantity": 10, "location": "A-01" }
+
+### ---- áru kiadás (goods_issue_create) ---------------------------------------
+POST {{baseUrl}}/api/stock/moveout
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "productId": 1, "quantity": 2, "orderId": 1 }
+
+### ---- áru mozgatás a raktáron belül (goods_movement_create) -----------------
+POST {{baseUrl}}/api/stock/movement
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "productId": 1, "quantity": 5, "from": "A-01", "to": "B-03" }
+
+
+############################################################################
+#  TERMÉKEK  /api/items
+############################################################################
+
+### ---- termékek listája (product_stock_view) ---------------------------------
+GET {{baseUrl}}/api/items
+Authorization: Bearer {{token}}
+
+### ---- termék módosítása (product_list_edit) ---------------------------------
+POST {{baseUrl}}/api/items/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Csavar M6", "price": 25 }
+
+### ---- terméktípus módosítása (product_type_list_edit) -----------------------
+POST {{baseUrl}}/api/items/types/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Kötőelemek" }
+
+
+############################################################################
+#  VÁSÁRLÁS  /api/purchase
+############################################################################
+
+### ---- vásárlói rendelések lekérdezése (customer_order_create) ---------------
+GET {{baseUrl}}/api/purchase
+Authorization: Bearer {{token}}
+
+### ---- vásárlói megrendelés rögzítése (customer_order_create) ----------------
+POST {{baseUrl}}/api/purchase/customerbuy
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "customerId": 1, "items": [ { "productId": 1, "quantity": 3 } ] }
+
+### ---- megrendelés hiányzó tételekkel -> 400 ---------------------------------
+POST {{baseUrl}}/api/purchase/customerbuy
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "customerId": 1, "items": [] }
+
+
+############################################################################
+#  A server.js-ben lévő végpontok (rendelés, vásárlók, statisztika)
+############################################################################
+
+### ---- vásárlói megrendelés rögzítése (customer_order_create) ----------------
+POST {{baseUrl}}/api/orders
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "customerId": 1, "items": [ { "productId": 1, "quantity": 3 } ] }
+
+### ---- vásárlók lekérdezése (customer_data_create) ---------------------------
+GET {{baseUrl}}/api/customers
+Authorization: Bearer {{token}}
+
+### ---- vásárló rögzítése (customer_data_create) ------------------------------
+POST {{baseUrl}}/api/customers
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Kiss Péter", "email": "kiss.peter@example.com", "phone": "06301234567", "address": "1111 Budapest, Fő utca 1." }
+
+### ---- statisztikák (statistics_manage) --------------------------------------
+GET {{baseUrl}}/api/statistics
+Authorization: Bearer {{token}}
+
+### ---- kimutatások listája (statistics_manage) -------------------------------
+GET {{baseUrl}}/api/reports
+Authorization: Bearer {{token}}
+
+### ---- új kimutatás (statistics_manage) --------------------------------------
+POST {{baseUrl}}/api/reports
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "type": "sales", "from": "2026-11-01", "to": "2026-11-30" }
+
+
+############################################################################
+#  PROFILOK  /api/profiles  és  STATISZTIKA ROUTER  /api/statistics/...
+#  Ezek a routes/profiles.js és routes/statistics.js végpontjai.
+#  Csak akkor működnek, ha a server.js-ben be vannak kötve:
+#    app.use('/api/profiles', profilesRouter)
+#    app.use('/api/statistics', statisticsRouter)
+#  Addig 404-et adnak.
+############################################################################
+
+### ---- hasonló ügyfelek keresése (customer_data_create) ----------------------
+# Query paraméterek: cegnev, nev, utca, adoszam, email, telefon, irsz, varos
+# (legalább 2 karakter, és nem csak irsz/varos)
+GET {{baseUrl}}/api/profiles/customers?nev=Kiss&email=kiss
+Authorization: Bearer {{token}}
+
+### ---- vásárlói adatok rögzítése (customer_data_create) ----------------------
+POST {{baseUrl}}/api/profiles/customers/upload
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Kiss Péter", "email": "kiss.peter@example.com", "phone": "06301234567", "address": "1111 Budapest, Fő utca 1." }
+
+### ---- új felhasználó regisztrálása (user_register) --------------------------
+POST {{baseUrl}}/api/profiles/users/register
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "username": "vendeg1", "password": "jelszo123", "role": "guest" }
+
+### ---- kimutatások listája a routerből (statistics_manage) -------------------
+GET {{baseUrl}}/api/statistics/reports
+Authorization: Bearer {{token}}
+
+### ---- új kimutatás a routerből (statistics_manage) --------------------------
+POST {{baseUrl}}/api/statistics/reports
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "type": "stock", "from": "2026-11-01", "to": "2026-11-30" }
+
+
+############################################################################
+#  JOGOSULTSÁG TESZT: raktáros felhasználóval
+#  (előbb futtasd a "register a new user" kérést fent)
+############################################################################
+
+### ---- login raktárosként ----------------------------------------------------
+# @name raktaros
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{ "username": "raktaros1", "password": "jelszo123" }
+
+### ---- raktáros: raktárkészlet -> 200 ----------------------------------------
+GET {{baseUrl}}/api/stock
+Authorization: Bearer {{raktaros.response.body.token}}
+
+### ---- raktáros: termékek listája -> 403 (nincs product_stock_view) ----------
+GET {{baseUrl}}/api/items
+Authorization: Bearer {{raktaros.response.body.token}}
+
+### ---- raktáros: statisztika -> 403 ------------------------------------------
+GET {{baseUrl}}/api/statistics
+Authorization: Bearer {{raktaros.response.body.token}}
+
+
+############################################################################
+#  KIJELENTKEZÉS  (a végén futtasd)
+############################################################################
 
 ### ---- logout: deletes the token ---------------------------------------------
 # Figyelem: ez a 69420-at is törli – a backend újraindításakor újra létrejön.
