@@ -3,7 +3,8 @@
 # above a request. JetBrains IDEs run .http files out of the box.
 # Start the backend first:  cd BackEnd && npm start
 
-@baseUrl = http://localhost:3000
+#@baseUrl = http://localhost:3000
+@baseUrl = http://195.199.213.243:3023
 # Fix fejlesztői token: a backend induláskor létrehozza az admin felhasználóhoz (server.js, DEV_TOKEN)
 @token = 69420
 
