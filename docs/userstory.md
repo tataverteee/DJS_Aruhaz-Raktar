@@ -4,17 +4,26 @@
 
 | Funkció | Vendég | Raktáros | Admin |
 |---------|:------:|:--------:|:-----:|
-| Készlet lekérdezése | ✅ | ✅ | ✅ |
-| Vásárlói megrendelés rögzítése | ✅ | ❌ | ✅ |
-| Vásárlói adatok rögzítése | ✅ | ❌ | ✅ |
-| Áru átvétel rögzítése | ❌ | ✅ | ✅ |
-| Áru kiadás rögzítése | ❌ | ✅ | ✅ |
-| Raktárban lévő áru mozgatásának rögzítése | ❌ | ✅ | ✅ |
-| Termékek listájának módosítása | ❌ | ❌ | ✅ |
-| Terméktípusok listájának módosítása | ❌ | ❌ | ✅ |
-| Termék rendelése a raktárba | ❌ | ❌ | ✅ |
-| Új felhasználó regisztrálása | ❌ | ❌ | ✅ |
-| Statisztikák, kimutatások megtekintése és készítése | ❌ | ❌ | ✅ |
+| Bejelentkezés (`POST`) | ✅ | ✅ | ✅ |
+| Készlet lekérdezése (`GET`) | ✅ | ✅ | ✅ |
+| Vásárlói adatok megtekintése (`GET`) | ✅ | ❌ | ✅ |
+| Vásárlói adatok rögzítése (`POST`) | ✅ | ❌ | ✅ |
+| Vásárlói megrendelés rögzítése (`POST`) | ✅ | ❌ | ✅ |
+| Vásárlói megrendelések megtekintése (`GET`) | ✅ | ✅ | ✅ |
+| Kiadásra váró megrendelések megtekintése (`GET`) | ❌ | ✅ | ✅ |
+| Áru átvétel rögzítése (`POST`) | ❌ | ✅ | ✅ |
+| Áru kiadás rögzítése (`POST`) | ❌ | ✅ | ✅ |
+| Raktárban lévő áru mozgatásának rögzítése (`POST`) | ❌ | ✅ | ✅ |
+| Termékek listájának módosítása (`POST`) | ❌ | ❌ | ✅ |
+| Terméktípusok listájának módosítása (`POST`) | ❌ | ❌ | ✅ |
+| Raktárba rendelhető termékek megtekintése (`GET`) | ❌ | ❌ | ✅ |
+| Termék rendelése a raktárba (`POST`) | ❌ | ❌ | ✅ |
+| Felhasználók adatainak megtekintése (`GET`) | ❌ | ❌ | ✅ |
+| Új felhasználó regisztrálása (`POST`) | ❌ | ❌ | ✅ |
+| Felhasználó adatainak módosítása (`POST`) | ❌ | ❌ | ✅ |
+| Felhasználó törlése (`POST`) | ❌ | ❌ | ✅ |
+| Tevékenységi napló megtekintése (`GET`) | ❌ | ❌ | ✅ |
+| Statisztikák, kimutatások megtekintése és készítése (`GET`) | ❌ | ❌ | ✅ |
 
 ---
 
