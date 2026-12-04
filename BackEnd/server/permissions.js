@@ -1,36 +1,58 @@
 // Szerepkör -> jogosultságok.
 // Ami nincs felsorolva, az tiltott.
 
+// Az összes létező jogosultság egy helyen. Az admin mindet megkapja,
+// így egy új jog felvételekor nem lehet véletlenül kihagyni az adminból.
+const ALL_PERMISSIONS = [
+  // Készlet (a termékkészlet és a raktárkészlet ugyanaz)
+  'stock_view',
+  // Vásárlók
+  'customer_data_view',
+  'customer_data_create',
+  // Vásárlói megrendelések
+  'customer_order_view',
+  'customer_order_create',
+  'pending_orders_view', // kiadásra váró megrendelések
+  // Raktárműveletek
+  'goods_receipt_create',
+  'goods_issue_create',
+  'goods_movement_create',
+  // Törzsadatok
+  'product_list_edit',
+  'product_type_list_edit',
+  // Beszerzés
+  'product_order_to_warehouse', // rendelhető termékek megtekintése + rendelés
+  // Felhasználók
+  'user_view',
+  'user_register',
+  'user_edit',
+  'user_delete',
+  // Napló, statisztika
+  'activity_log_view',
+  'statistics_manage',
+]
+
 export const ROLE_PERMISSIONS = {
   guest: [
-    'product_stock_view',
-    'customer_order_create',
+    'stock_view',
+    'customer_data_view',
     'customer_data_create',
+    'customer_order_view',
+    'customer_order_create',
   ],
   warehouse: [
-    'warehouse_stock_view',
+    'stock_view',
+    'customer_order_view',
+    'pending_orders_view',
     'goods_receipt_create',
     'goods_issue_create',
     'goods_movement_create',
   ],
   manager: [
-    'warehouse_stock_view',
+    'stock_view',
     'statistics_manage',
   ],
-  admin: [
-    'product_stock_view',
-    'customer_order_create',
-    'customer_data_create',
-    'warehouse_stock_view',
-    'goods_receipt_create',
-    'goods_issue_create',
-    'goods_movement_create',
-    'product_list_edit',
-    'product_type_list_edit',
-    'product_order_to_warehouse',
-    'user_register',
-    'statistics_manage',
-  ],
+  admin: ALL_PERMISSIONS,
 }
 
 // Igaz, ha a szerepkör rendelkezik a jogosultsággal.

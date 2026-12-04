@@ -43,26 +43,28 @@
 
 ## Admin – profil
 
-- A felhasználó bejelentkezik / POST
+- A felhasználó bejelentkezik / POST `/api/login`
 
-- A felhasználó lekérdezi a készletet / GET
-- A felhasználó a vásárló adatait megtekinti / GET
-- A felhasználó a vásárló adatait rögzíti / POST
-- A felhasználó a vásárló megrendelését rögzíti / POST
-- A felhasználó vásárlói megrendeléseket megtekint / GET
+- A felhasználó lekérdezi a készletet / GET `/api/stock`
+- A felhasználó a vásárló adatait megtekinti / GET `/api/profiles/customers`
+- A felhasználó a vásárló adatait rögzíti / POST `/api/profiles/customers/upload`
+- A felhasználó a vásárló megrendelését rögzíti / POST `/api/purchase/customerbuy`
+- A felhasználó vásárlói megrendeléseket megtekint / GET `/api/purchase/customerbuy`
 
-- A felhasználó látja a kiadásra váró megrendeléseket / GET
-- A felhasználó áru kiadást rögzít / POST
-- A felhasználó áru átvételt rögzít / POST
-- A felhasználó a raktárban lévő áru mozgatását rögzíti / POST
+- A felhasználó látja a kiadásra váró megrendeléseket / GET `/api/purchase/customerbuy/pending`
+- A felhasználó áru kiadást rögzít / POST `/api/stock/moveout`
+- A felhasználó áru átvételt rögzít / POST `/api/stock/movein`
+- A felhasználó a raktárban lévő áru mozgatását rögzíti / POST `/api/stock/movement`
 
-- A felhasználó módosítja a termékek listáját / POST
-- A felhasználó módosítja a terméktípusok listáját / POST
-- A felhasználó a raktárba rendelhető termékeket megtekinti / GET
-- A felhasználó terméket rendel a raktárba / POST
-- A felhasználó a többi felhasználó adatait megtekinti / GET
-- A felhasználó új felhasználót regisztrál / POST
-- A felhasználó felhasználót töröl / POST
-- A felhasználó felhasználót módosít / POST
-- A felhasználó megtekinti a tevékenységi naplót / GET
-- A felhasználó kimutatásokat készít és megtekint / GET
+- A felhasználó módosítja a termékek listáját / POST `/api/items/:id`
+- A felhasználó módosítja a terméktípusok listáját / POST `/api/items/types/:id`
+- A felhasználó a raktárba rendelhető termékeket megtekinti / GET `/api/purchase/products`
+- A felhasználó terméket rendel a raktárba / POST `/api/purchase`
+- A felhasználó a többi felhasználó adatait megtekinti / GET `/api/profiles/users`
+- A felhasználó új felhasználót regisztrál / POST `/api/profiles/users/register`
+- A felhasználó felhasználót töröl / POST `/api/profiles/users/:id/delete`
+- A felhasználó felhasználót módosít / POST `/api/profiles/users/:id`
+- A felhasználó megtekinti a tevékenységi naplót / GET `/api/activity`
+- A felhasználó statisztikai adatokat megtekint / GET `/api/statistics`
+- A felhasználó kimutatásokat készít / POST `/api/statistics/reports`
+- A felhasználó kimutatásokat megtekint / GET `/api/statistics/reports`

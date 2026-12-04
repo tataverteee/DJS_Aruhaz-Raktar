@@ -1,16 +1,14 @@
 import { Router } from 'express'
 import { requirePermission } from '../auth.js'
+import { idParam } from '../validate.js'
 
 const router = Router()
 
 // Teljes cím: /api/items
 
-// Termékkészlet lekérdezése (termékek listája)
-// jog: product_stock_view
-router.get('/', requirePermission('product_stock_view'), async (req, res) => {
-  console.log('Router got request to get product list')
-  res.json({ message: 'Dummy adat: itt a termékek listája jelenik meg.' })
-})
+// Az :id mindig szám. Enélkül a POST /api/items/types a "/:id" útvonalra futna
+// (id = "types"), és a terméktípus helyett a termékjoggal "termékmódosítás" lenne.
+router.param('id', idParam)
 
 // Termék módosítása
 // jog: product_list_edit

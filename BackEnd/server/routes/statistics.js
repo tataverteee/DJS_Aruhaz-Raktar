@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { requirePermission } from '../auth.js'
+import { dateRangeError } from '../validate.js'
 
 const router = Router()
 
@@ -24,13 +25,18 @@ router.get('/reports', requirePermission('statistics_manage'), async (req, res) 
 // Új kimutatás készítése
 // jog: statistics_manage
 // futtathatja: menedzser, admin
+// törzs: { type, from?, to? }  (dátum: ÉÉÉÉ-HH-NN)
 router.post('/reports', requirePermission('statistics_manage'), async (req, res) => {
   console.log('Router got request to create report', req.body)
   const { type, from, to } = req.body ?? {}
-  if (!type) return res.status(400).json({ error: 'Add meg a kimutatás típusát (type).' })
+  if (typeof type !== 'string' || !type.trim()) {
+    return res.status(400).json({ error: 'Add meg a kimutatás típusát (type).' })
+  }
+  const hiba = dateRangeError(from, to)
+  if (hiba) return res.status(400).json({ error: hiba })
   res.status(201).json({
     message: 'Dummy adat: itt egy új kimutatás készül.',
-    report: { type, from, to, createdBy: req.user.username },
+    report: { type: type.trim(), from, to, createdBy: req.user.username },
   })
 })
 

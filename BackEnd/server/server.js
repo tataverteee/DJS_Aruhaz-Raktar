@@ -16,7 +16,7 @@ import {
 import stockRouter from './routes/stock.js'
 import itemsRouter from './routes/items.js'
 import purchaseRouter from './routes/purchase.js'
-import profilesRouter from './routes/profiles.js'
+import activityRouter from './routes/activity.js'
 
 
 
@@ -26,6 +26,7 @@ const app = express()
 
 
 
+app.use('/api/activity', activityRouter)
 
 import path from 'path'
 import { fileURLToPath } from 'url'
