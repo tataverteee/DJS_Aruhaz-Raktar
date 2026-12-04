@@ -7,7 +7,14 @@
     "dev": "vite",
     "server": "nodemon server/server.js",
     "start": "concurrently \"npm run server\" \"npm run dev\"",
-    "build": "vite build"
+    "build": "vite build",
+
+    "test:api": "node api-test.mjs",
+    "test:api:vendeg": "node api-test.mjs vendeg",
+    "test:api:raktaros": "node api-test.mjs raktaros",
+    "test:api:menedzser": "node api-test.mjs menedzser",
+    "test:api:admin": "node api-test.mjs admin"
+    
   },
   "dependencies": {
     "dependencies": "^0.0.1",

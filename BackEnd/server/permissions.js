@@ -1,7 +1,7 @@
 // Szerepkör -> jogosultságok.
 // Ami nincs felsorolva, az tiltott.
 
-// Az összes létező jogosultság egy helyen. Az admin mindet megkapja,
+// Az összes létező jogosultság egy helyen. Az admin és a menedzser mindet megkapja,
 // így egy új jog felvételekor nem lehet véletlenül kihagyni az adminból.
 const ALL_PERMISSIONS = [
   // Készlet (a termékkészlet és a raktárkészlet ugyanaz)
@@ -48,10 +48,8 @@ export const ROLE_PERMISSIONS = {
     'goods_issue_create',
     'goods_movement_create',
   ],
-  manager: [
-    'stock_view',
-    'statistics_manage',
-  ],
+  // A menedzser ugyanazokkal a jogokkal rendelkezik, mint az admin
+  manager: ALL_PERMISSIONS,
   admin: ALL_PERMISSIONS,
 }
 

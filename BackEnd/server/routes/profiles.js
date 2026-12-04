@@ -103,6 +103,11 @@ router.post('/customers/upload', requirePermission('customer_data_create'), asyn
 
 // --- Felhasználók ---
 
+// A kliensnek visszaadott felhasználó: a publicUser() mezői + az azonosító "id" néven.
+// Az id kell a módosításhoz és a törléshez (/users/:id). A modell valódi elsődleges
+// kulcsát olvassa, így akkor is működik, ha az oszlop neve nem "id" (pl. user_id).
+const kiUser = (u) => ({ ...publicUser(u), id: u.get(User.primaryKeyAttribute) })
+
 // Hány admin van? (az utolsó admint nem szabad törölni vagy lefokozni)
 const adminSzam = () => User.count({ where: { role: 'admin' } })
 
@@ -123,7 +128,7 @@ export async function registerUser(req, res) {
     }
 
     const user = await User.create({ username: username.trim(), password, role })
-    res.status(201).json({ user: publicUser(user) })
+    res.status(201).json({ user: kiUser(user) })
   } catch (err) {
     console.error(err)
     res.status(500).json({ error: 'Adatbázis hiba' })
@@ -137,7 +142,7 @@ router.get('/users', requirePermission('user_view'), async (req, res) => {
   console.log('Router got request to list users')
   try {
     const users = await User.findAll({ order: [['username', 'ASC']] })
-    res.json(users.map(publicUser))
+    res.json(users.map(kiUser))
   } catch (err) {
     console.error(err)
     res.status(500).json({ error: 'Adatbázis hiba' })
@@ -188,7 +193,7 @@ router.post('/users/:id', requirePermission('user_edit'), async (req, res) => {
     }
 
     await user.update(valtozas)
-    res.json({ user: publicUser(user) })
+    res.json({ user: kiUser(user) })
   } catch (err) {
     console.error(err)
     res.status(500).json({ error: 'Adatbázis hiba' })

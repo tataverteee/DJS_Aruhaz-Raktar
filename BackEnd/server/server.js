@@ -13,20 +13,27 @@ import {
 } from './auth.js'
 
 // Témánkénti route-ok (külön fájlokban)
-import stockRouter from './routes/stock.js'
-import itemsRouter from './routes/items.js'
-import purchaseRouter from './routes/purchase.js'
 import activityRouter from './routes/activity.js'
+import itemsRouter from './routes/items.js'
+import profilesRouter from './routes/profiles.js'
+import purchaseRouter from './routes/purchase.js'
+import statisticsRouter from './routes/statistics.js'
+import stockRouter from './routes/stock.js'
 
 
 
 
 const app = express()
 
+app.use(express.json())          // ← ez legyen elöl
 
-
-
+app.use('/api/stock', stockRouter)
+app.use('/api/items', itemsRouter)
+app.use('/api/purchase', purchaseRouter)
+app.use('/api/profiles', profilesRouter)
+app.use('/api/statistics', statisticsRouter)
 app.use('/api/activity', activityRouter)
+app.use('/api/profiles', profilesRouter)
 
 import path from 'path'
 import { fileURLToPath } from 'url'
