@@ -55,10 +55,7 @@ async function openBox() {
 
       <div class="fejlec-felhasznaloi-dolog">
        <span class="user-badge" :class="user.role">{{ user.username }} ({{ user.role.toUpperCase() }})</span>
-<span class="token-timer" :class="{ warning: remainingMs < 5 * 60 * 1000 }"
-      :title="'Session expires: ' + new Date(user.expiresAt).toLocaleString()">
-  ⏱ {{ remaining }}
-</span>
+
         <span>|</span>
         <button type="button" id="regisztracio-gomb" @click="openBox">REGISZTRÁCIÓ</button>
         
