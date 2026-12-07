@@ -67,6 +67,16 @@ async function onSubmit() {
 
 <template>
   <div class="login-page">
+    <!-- testing settings page ⌄ -->
+    <a
+      class="left-settings-btn"
+      href="/settings-preview.html"
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Beállítások"
+      title="Beállítások"
+    ></a>
+    <!-- testing settings page ^ -->
     <main class="card">
      <img  class="brand"
         src="./icons/logo.png"
@@ -210,8 +220,31 @@ form { display: grid; gap: 14px; }
 .submit:hover { background: var(--orange-hover); }
 .submit:active { transform: translateY(1px); }
 
+/* testing settings page ⌄ */
+.left-settings-btn {
+  position: fixed;
+  left: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 10;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  background: #7d8590;
+  display: block;
+  text-decoration: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+  transition: background .15s;
+}
+.left-settings-btn:hover { background: #666e79; }
+/* testing settings page ^ */
+
 @media (max-width: 480px) {
   .card { padding: 28px 20px 24px; border-radius: 22px; }
+  /* testing settings page ⌄ */
+  .left-settings-btn { top: 12px; left: 6px; transform: none; }
+  /* testing settings page ^ */
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
