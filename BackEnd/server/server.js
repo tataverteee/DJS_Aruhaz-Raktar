@@ -1,9 +1,16 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import express from 'express'
 import cors from 'cors' // engedi, hogy a frontend (másik port) hívhassa a backendet
 import sequelize from './db.js' // adatbázis-kapcsolat
 import User from './models/User.js' // felhasználó modell (users tábla, plain text jelszó)
 import Token from './models/Token.js' // token modell (tokens tábla)
-import { ROLE_PERMISSIONS } from './permissions.js'
+import './models/index.js' // a többi modell és a kapcsolatok
+import { HttpError } from './errors.js'
+import { serialized } from './transaction.js'
+import { seedDatabase } from './seed.js'
+import { logAction } from './services/actionlog.js'
 import {
   createToken,
   deleteExpiredTokens,
@@ -15,30 +22,17 @@ import {
 // Témánkénti route-ok (külön fájlokban)
 import stockRouter from './routes/stock.js'
 import itemsRouter from './routes/items.js'
-import purchaseRouter from './routes/purchase.js'
+import purchaseRouter, { createCustomerOrder } from './routes/purchase.js'
+import profilesRouter, { customerCreate, customerList, registerUser } from './routes/profiles.js'
+import statisticsRouter, { reportCreate, reportList } from './routes/statistics.js'
 import activityRouter from './routes/activity.js'
-
-
-
-
-const app = express()
-
-
-
-
-app.use('/api/activity', activityRouter)
-
-import path from 'path'
-import { fileURLToPath } from 'url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
-app.use(express.static(path.join(__dirname, 'public')))
-
-
-
+const app = express()
 
 app.use(cors()) // minden origin-t engedélyez (fejlesztéshez)
+app.use(express.static(path.join(__dirname, 'public'))) // pl. /api-tester.html
 app.use(express.json()) // a JSON kérés törzsét beolvassa a req.body-ba
 
 // ---- Hitelesítés ------------------------------------------------------------
@@ -53,16 +47,26 @@ app.post('/api/login', async (req, res) => {
   }
 
   const user = await User.findOne({ where: { username, password } })
-  if (!user) return res.status(401).json({ error: 'Hibás felhasználónév vagy jelszó.' })
+  if (!user) {
+    // a sikertelen próbálkozás is a naplóba kerül (a jelszó nem)
+    const letezo = await User.findOne({ where: { username } })
+    await logAction(req, 'login', 'Sikertelen bejelentkezés: hibás felhasználónév vagy jelszó.', {
+      status: 'HIBA',
+      user: letezo ?? { username },
+    })
+    return res.status(401).json({ error: 'Hibás felhasználónév vagy jelszó.' })
+  }
 
-  const { token, expiresAt } = await createToken(user)
+  const { token, expiresAt } = await serialized(() => createToken(user))
+  await logAction(req, 'login', 'Sikeres bejelentkezés.', { user })
   res.json({ token, expiresAt, user: publicUser(user) }) // a jelszót nem küldjük vissza
 })
 
 // Kijelentkezés: a használt token törlése az adatbázisból
 // Userstory #2: A felhasználó kijelentkezhet a rendszerből.
 app.post('/api/logout', requireAuth, async (req, res) => {
-  await req.token.destroy()
+  await serialized(() => req.token.destroy())
+  await logAction(req, 'logout', 'Kijelentkezés.')
   res.json({ message: 'Sikeres kijelentkezés.' })
 })
 
@@ -74,117 +78,96 @@ app.get('/api/me', requireAuth, (req, res) => {
 
 // Új felhasználó regisztrálása (a jelszó sima szövegként kerül az adatbázisba)
 // jog: user_register
+// Ugyanaz, mint a POST /api/profiles/users/register.
 // userstory #4: Az adminisztrátor új felhasználót regisztrálhat a rendszerbe.
-app.post('/api/users', requirePermission('user_register'), async (req, res) => {
-  const { username, password, role = 'guest' } = req.body ?? {}
-  if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
-    return res.status(400).json({ error: 'Add meg a felhasználónevet és a jelszót.' })
-  }
-  if (!Object.hasOwn(ROLE_PERMISSIONS, role)) {
-    return res.status(400).json({ error: `Ismeretlen szerepkör: ${role}` })
-  }
-  if (await User.findOne({ where: { username: username.trim() } })) {
-    return res.status(409).json({ error: 'Ez a felhasználónév már foglalt.' })
-  }
-
-  const user = await User.create({ username: username.trim(), password, role })
-  res.status(201).json({ user: publicUser(user) })
-})
+app.post('/api/users', requirePermission('user_register'), registerUser)
 
 // ---- Védett API-k (minden végponthoz érvényes token kell) ---------------------
 
-// Az /api/stock, /api/items és /api/purchase alatti kéréseket a saját router kezeli
 // Userstory #5: A felhasználó lekérdezheti a raktárkészletet
 app.use('/api/stock', stockRouter)
 // Userstory #6: A felhasználó lekérdezheti a termékeket
 app.use('/api/items', itemsRouter)
 // Userstory #7: A felhasználó rendelhet terméket a raktárba
 app.use('/api/purchase', purchaseRouter)
+// Vásárlók és felhasználók
+app.use('/api/profiles', profilesRouter)
+// Statisztikák és kimutatások
+app.use('/api/statistics', statisticsRouter)
+// Tevékenységi napló
+app.use('/api/activity', activityRouter)
 
+// ---- Rövidített útvonalak (ugyanazt csinálják, mint a routerekben lévő párjuk) ----
 
-// Vásárlói megrendelés rögzítése
+// Vásárlói megrendelés rögzítése = POST /api/purchase/customerbuy
 // jog: customer_order_create
 // futtathatja: vendég, admin
 // Userstory #8: A felhasználó a vásárló megrendelését rögzíti.
-app.post('/api/orders', requirePermission('customer_order_create'), async (req, res) => {
-  console.log('Got request to create customer order', req.body)
-  const { customerId, items } = req.body ?? {}
-  if (!customerId || !Array.isArray(items) || items.length === 0) {
-    return res.status(400).json({ error: 'Add meg a vásárlót (customerId) és a tételeket (items).' })
-  }
-  res.status(201).json({
-    message: 'Dummy adat: itt a vásárlói megrendelés rögzítése történik.',
-    order: { customerId, items, createdBy: req.user.username },
-  })
-})
+app.post('/api/orders', requirePermission('customer_order_create'), createCustomerOrder)
 
-// Vásárlói adatok lekérdezése
-// jog: customer_data_create
+// Vásárlók listája (?q= keresés)
+// jog: customer_data_view
 // futtathatja: vendég, admin
 // Userstory #9: A felhasználó lekérdezi a vásárlók adatait.
-app.get('/api/customers', requirePermission('customer_data_create'), async (req, res) => {
-  console.log('Got request to get customer list')
-  res.json({ message: 'Dummy adat: itt a vásárlók listája jelenik meg.' })
-})
+app.get('/api/customers', requirePermission('customer_data_view'), customerList)
 
-// Vásárlói adatok rögzítése
+// Vásárlói adatok rögzítése = POST /api/profiles/customers/upload
 // jog: customer_data_create
 // futtathatja: vendég, admin
 // Userstory #10: A felhasználó a vásárló adatait rögzíti.
-app.post('/api/customers', requirePermission('customer_data_create'), async (req, res) => {
-  console.log('Got request to create customer', req.body)
-  const { name, email, phone, address } = req.body ?? {}
-  if (typeof name !== 'string' || !name.trim()) {
-    return res.status(400).json({ error: 'Add meg a vásárló nevét.' })
-  }
-  res.status(201).json({
-    message: 'Dummy adat: itt a vásárló adatainak rögzítése történik.',
-    customer: { name: name.trim(), email, phone, address },
-  })
-})
+app.post('/api/customers', requirePermission('customer_data_create'), customerCreate)
 
-// Statisztikai adatok megtekintése
-// jog: statistics_manage
-// futtathatja: menedzser, admin
-// Userstory #11: A felhasználó statisztikai adatokat tekint meg.
-app.get('/api/statistics', requirePermission('statistics_manage'), async (req, res) => {
-  console.log('Got request to get statistics')
-  res.json({ message: 'Dummy adat: itt a statisztikai adatok jelennek meg.' })
-})
-
-// Kimutatások listájának megtekintése
+// Kimutatások listája = GET /api/statistics/reports
 // jog: statistics_manage
 // futtathatja: menedzser, admin
 // Userstory #12: A felhasználó kimutatásokat tekint meg.
-app.get('/api/reports', requirePermission('statistics_manage'), async (req, res) => {
-  console.log('Got request to get reports')
-  res.json({ message: 'Dummy adat: itt a kimutatások listája jelenik meg.' })
-})
+app.get('/api/reports', requirePermission('statistics_manage'), reportList)
 
-// Új kimutatás készítése
+// Új kimutatás készítése = POST /api/statistics/reports
 // jog: statistics_manage
 // futtathatja: menedzser, admin
 // Userstory #13: A felhasználó kimutatást készít.
-app.post('/api/reports', requirePermission('statistics_manage'), async (req, res) => {
-  console.log('Got request to create report', req.body)
-  const { type, from, to } = req.body ?? {}
-  if (!type) return res.status(400).json({ error: 'Add meg a kimutatás típusát (type).' })
-  res.status(201).json({
-    message: 'Dummy adat: itt egy új kimutatás készül.',
-    report: { type, from, to, createdBy: req.user.username },
-  })
+app.post('/api/reports', requirePermission('statistics_manage'), reportCreate)
+
+// Ismeretlen API útvonal: JSON-ban válaszolunk (nem HTML-ben)
+app.use('/api', (req, res) => {
+  res.status(404).json({ error: `Nincs ilyen végpont: ${req.method} ${req.originalUrl.split('?')[0]}` })
 })
 
-// Hibakezelő: váratlan hiba esetén 500-as válasz
+// Hibakezelő: az ismert hibákból érthető válasz, a váratlanokból 500-as
 app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err)
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, ...err.extra })
+  if (err.type === 'entity.parse.failed') {
+    return res.status(400).json({ error: 'Hibás JSON a kérés törzsében.' })
+  }
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Túl nagy a kérés törzse.' })
+  if (err.expose && err.status >= 400 && err.status < 500) {
+    return res.status(err.status).json({ error: err.message }) // egyéb hibás kérés (body-parser)
+  }
+  if (err.name === 'SequelizeUniqueConstraintError') {
+    return res.status(409).json({ error: 'Ilyen adat már létezik (egyedi mező ütközés).' })
+  }
+  if (err.name === 'SequelizeForeignKeyConstraintError') {
+    return res.status(409).json({ error: 'A művelet nem végezhető el, mert más adatok hivatkoznak rá.' })
+  }
+  if (err.name === 'SequelizeValidationError') {
+    return res.status(400).json({ error: `Érvénytelen adat: ${err.errors.map((e) => e.path).join(', ')}.` })
+  }
   console.error(err)
   res.status(500).json({ error: 'Szerverhiba.' })
 })
 
 // ---- Indítás ---------------------------------------------------------------
 
-// Létrehozza a táblákat, ha még nincsenek (users, tokens)
-await sequelize.sync()
+// Ha még nincs adatbázisfájl, létrehozzuk a mintaadatokkal (npm run seed ugyanezt csinálja).
+// Különben csak a hiányzó táblákat hozzuk létre.
+if (!fs.existsSync(sequelize.options.storage)) {
+  console.log(`Nincs adatbázis (${sequelize.options.storage}), létrehozás mintaadatokkal...`)
+  await seedDatabase()
+} else {
+  await sequelize.sync()
+}
 
 // Régi adatbázis frissítése: ha a users táblában még nincs "role" oszlop, hozzáadjuk
 const userColumns = await sequelize.getQueryInterface().describeTable('users')
@@ -199,7 +182,7 @@ const [admin] = await User.findOrCreate({
 })
 if (admin.role !== 'admin') await admin.update({ role: 'admin' })
 
-// Fejlesztői token (pl. a FrontEnd/test.http-hez): fix érték, az admin felhasználóhoz tartozik,
+// Fejlesztői token (pl. a FrontEnd/admin.http-hez): fix érték, az admin felhasználóhoz tartozik,
 // nem jár le, és minden indításkor újra létrejön (akkor is, ha a logout törölte).
 // Felülírható a DEV_TOKEN környezeti változóval; éles módban (NODE_ENV=production) nincs.
 const DEV_TOKEN = process.env.DEV_TOKEN ?? '69420'
@@ -210,7 +193,15 @@ if (DEV_TOKEN && process.env.NODE_ENV !== 'production') {
 
 // Lejárt tokenek takarítása indításkor és óránként
 await deleteExpiredTokens()
-setInterval(() => deleteExpiredTokens().catch(console.error), 60 * 60 * 1000).unref()
+setInterval(() => serialized(deleteExpiredTokens).catch(console.error), 60 * 60 * 1000).unref()
 
-// Szerver indítása a 3000-es porton
-app.listen(3000, () => console.log('Backend fut: http://localhost:3000'))
+// Szerver indítása (alapból a 3000-es porton; a PORT környezeti változóval állítható)
+const PORT = Number(process.env.PORT) || 3000
+app.listen(PORT, (err) => {
+  // Express 5: indítási hiba esetén (pl. foglalt port) a hibát is ide kapjuk
+  if (err) {
+    console.error(`Nem sikerült elindítani a szervert a(z) ${PORT}-es porton:`, err.message)
+    process.exit(1)
+  }
+  console.log(`Backend fut: http://localhost:${PORT}`)
+})

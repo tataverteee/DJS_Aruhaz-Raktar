@@ -2,9 +2,20 @@ import { Op } from 'sequelize'
 import { Router } from 'express'
 import { requirePermission, publicUser } from '../auth.js'
 import { ROLE_PERMISSIONS } from '../permissions.js'
-import { idParam } from '../validate.js'
-import { Ugyfel, Varos, Megye } from '../models/index.js'
-import User from '../models/User.js'
+import { HttpError } from '../errors.js'
+import { idParam, queryText } from '../validate.js'
+import { withTransaction } from '../transaction.js'
+import { Ugyfel, Token, User } from '../models/index.js'
+import { logAction } from '../services/actionlog.js'
+import {
+  createCustomer,
+  deleteCustomer,
+  lapit,
+  listCustomers,
+  readCustomerInput,
+  ugyfelInclude,
+  updateCustomer,
+} from '../services/customers.js'
 
 // Az űrlap mezőnevei -> az Ugyfel modell oszlopai (a városos mezők a kapcsolt táblából jönnek)
 const OSZLOP = {
@@ -23,29 +34,34 @@ const SULY = { adoszam: 5, email: 5, telefon: 4, nev: 3, cegnev: 3, utca: 1, irs
 // a LIKE jokerkaraktereit nem engedjük a keresőszövegbe
 const tiszta = (v) => String(v ?? '').replace(/[%_\\]/g, '').trim()
 
-const lapit = (u) => ({
-  id: u.id,
-  cegnev: u.cegnev,
-  nev: u.nev,
-  utca: u.cim,
-  adoszam: u.adoszam,
-  email: u.email,
-  telefon: u.telefonszam,
-  irsz: u.varos.irszam,
-  varos: u.varos.varos,
-  megye: u.varos.megye.megye,
-})
-
 const pontszam = (r) => r.egyezes.reduce((s, k) => s + SULY[k], 0)
 
 const router = Router()
 
 // Teljes cím: /api/profiles
 
-// Az :id mindig szám (csak a /users/:id útvonalak használják)
+// Az :id mindig szám (a /customers/:id és a /users/:id útvonalak használják)
 router.param('id', idParam)
 
 // --- Vásárlók ---
+
+// Vásárlók listája (a GET /api/customers használja). ?q= keresés bármelyik mezőben
+export async function customerList(req, res) {
+  const customers = await listCustomers(queryText(req.query.q))
+  res.json({ count: customers.length, customers })
+}
+
+// Új vásárló rögzítése (a POST /api/customers is ezt használja).
+// törzs: { cegnev?, nev, irsz, varos, megye?, utca?, adoszam?, email, telefon }
+//   vagy: { name, email, phone, address: "1111 Budapest, Fő utca 1.", company?, taxNumber?, county? }
+// Ismeretlen település esetén a megye is kell (megye/county), és a település felkerül a listára.
+export async function customerCreate(req, res) {
+  const input = readCustomerInput(req.body)
+  const customer = await withTransaction((t) => createCustomer(input, t))
+  await logAction(req, 'customer_create', `#${customer.id} ${customer.nev}`)
+  res.status(201).json({ message: 'Vásárló rögzítve.', customer })
+}
+
 // Vásárlói adatok lekérdezése: hasonló ügyfelek keresése rögzítés közben
 // jog: customer_data_view
 // futtathatja: Vendég, Admin
@@ -58,14 +74,7 @@ router.get('/customers', requirePermission('customer_data_view'), async (req, re
       where: {
         [Op.or]: aktiv.map((k) => ({ [OSZLOP[k]]: { [Op.like]: `%${tiszta(req.query[k])}%` } })),
       },
-      include: [
-        {
-          model: Varos,
-          as: 'varos',
-          required: true,
-          include: [{ model: Megye, as: 'megye' }],
-        },
-      ],
+      include: ugyfelInclude,
       limit: 50,
     })
 
@@ -89,59 +98,60 @@ router.get('/customers', requirePermission('customer_data_view'), async (req, re
 // Vásárlói adatok rögzítése (új vásárló feltöltése)
 // jog: customer_data_create
 // futtathatja: vendég, admin
-router.post('/customers/upload', requirePermission('customer_data_create'), async (req, res) => {
-  console.log('Router got request to upload customer data', req.body)
-  const { name, email, phone, address } = req.body ?? {}
-  if (typeof name !== 'string' || !name.trim()) {
-    return res.status(400).json({ error: 'Add meg a vásárló nevét.' })
-  }
-  res.status(201).json({
-    message: 'Dummy adat: itt a vásárlói adatok rögzítése történik.',
-    customer: { name: name.trim(), email, phone, address },
-  })
+// (a /customers/:id előtt kell lennie, hogy az "upload" ne azonosítónak számítson)
+router.post('/customers/upload', requirePermission('customer_data_create'), customerCreate)
+
+// Vásárló adatainak módosítása (csak a megadott mezők változnak)
+// jog: customer_data_create
+// futtathatja: vendég, admin
+router.post('/customers/:id', requirePermission('customer_data_create'), async (req, res) => {
+  const input = readCustomerInput(req.body)
+  const customer = await withTransaction((t) => updateCustomer(Number(req.params.id), input, t))
+  await logAction(req, 'customer_edit', `#${customer.id} ${customer.nev} (${Object.keys(input).join(', ')})`)
+  res.json({ message: 'Vásárló módosítva.', customer })
+})
+
+// Vásárló törlése (csak ha nincs megrendelése)
+// jog: customer_data_create
+// futtathatja: vendég, admin
+router.post('/customers/:id/delete', requirePermission('customer_data_create'), async (req, res) => {
+  const customer = await withTransaction((t) => deleteCustomer(Number(req.params.id), t))
+  await logAction(req, 'customer_delete', `#${customer.id} ${customer.nev}`)
+  res.json({ message: `A(z) ${customer.nev} vásárló törölve.`, customer })
 })
 
 // --- Felhasználók ---
 
 // Hány admin van? (az utolsó admint nem szabad törölni vagy lefokozni)
-const adminSzam = () => User.count({ where: { role: 'admin' } })
+const adminSzam = (transaction) => User.count({ where: { role: 'admin' }, transaction })
 
 // Új felhasználó regisztrálása (a jelszó sima szövegként kerül az adatbázisba).
 // Külön exportálva, mert a server.js-ben lévő /api/users is ezt használja.
 export async function registerUser(req, res) {
-  console.log('Router got request to register new user')
-  try {
-    const { username, password, role = 'guest' } = req.body ?? {}
-    if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
-      return res.status(400).json({ error: 'Add meg a felhasználónevet és a jelszót.' })
-    }
-    if (!Object.hasOwn(ROLE_PERMISSIONS, role)) {
-      return res.status(400).json({ error: `Ismeretlen szerepkör: ${role}` })
-    }
-    if (await User.findOne({ where: { username: username.trim() } })) {
-      return res.status(409).json({ error: 'Ez a felhasználónév már foglalt.' })
-    }
-
-    const user = await User.create({ username: username.trim(), password, role })
-    res.status(201).json({ user: publicUser(user) })
-  } catch (err) {
-    console.error(err)
-    res.status(500).json({ error: 'Adatbázis hiba' })
+  const { username, password, role = 'guest' } = req.body ?? {}
+  if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
+    return res.status(400).json({ error: 'Add meg a felhasználónevet és a jelszót.' })
   }
+  if (!Object.hasOwn(ROLE_PERMISSIONS, role)) {
+    return res.status(400).json({ error: `Ismeretlen szerepkör: ${role}` })
+  }
+
+  const user = await withTransaction(async (transaction) => {
+    if (await User.findOne({ where: { username: username.trim() }, transaction })) {
+      throw new HttpError(409, 'Ez a felhasználónév már foglalt.')
+    }
+    return User.create({ username: username.trim(), password, role }, { transaction })
+  })
+  await logAction(req, 'user_register', `#${user.userId} ${user.username} (${user.role})`)
+  res.status(201).json({ user: publicUser(user) })
 }
 
 // Felhasználók adatainak megtekintése
 // jog: user_view
 // futtathatja: admin
 router.get('/users', requirePermission('user_view'), async (req, res) => {
-  console.log('Router got request to list users')
-  try {
-    const users = await User.findAll({ order: [['username', 'ASC']] })
-    res.json(users.map(publicUser))
-  } catch (err) {
-    console.error(err)
-    res.status(500).json({ error: 'Adatbázis hiba' })
-  }
+  const users = await User.findAll({ order: [['username', 'ASC']] })
+  res.json(users.map(publicUser))
 })
 
 // jog: user_register
@@ -149,74 +159,79 @@ router.get('/users', requirePermission('user_view'), async (req, res) => {
 // (a /users/:id előtt kell lennie, hogy a "register" ne azonosítónak számítson)
 router.post('/users/register', requirePermission('user_register'), registerUser)
 
-// Felhasználó módosítása (felhasználónév és/vagy szerepkör)
+// Felhasználó módosítása (felhasználónév, szerepkör és/vagy jelszó)
 // jog: user_edit
 // futtathatja: admin
-// törzs: { username?, role? }
+// törzs: { username?, role?, password? }
+// Jelszócsere után a felhasználó többi bejelentkezése (tokenje) érvényét veszti.
 router.post('/users/:id', requirePermission('user_edit'), async (req, res) => {
-  console.log(`Router got request to modify user with ID: ${req.params.id}`)
-  try {
-    const user = await User.findByPk(req.params.id)
-    if (!user) return res.status(404).json({ error: 'Nincs ilyen felhasználó.' })
+  const { user, valtozas } = await withTransaction(async (transaction) => {
+    const user = await User.findByPk(req.params.id, { transaction })
+    if (!user) throw new HttpError(404, 'Nincs ilyen felhasználó.')
 
-    const { username, role } = req.body ?? {}
-    if (username === undefined && role === undefined) {
-      return res.status(400).json({ error: 'Add meg a módosítandó adatot (username vagy role).' })
+    const { username, role, password } = req.body ?? {}
+    if (username === undefined && role === undefined && password === undefined) {
+      throw new HttpError(400, 'Add meg a módosítandó adatot (username, role vagy password).')
     }
 
     const valtozas = {}
 
     if (username !== undefined) {
       if (typeof username !== 'string' || !username.trim()) {
-        return res.status(400).json({ error: 'A felhasználónév nem lehet üres.' })
+        throw new HttpError(400, 'A felhasználónév nem lehet üres.')
       }
       const nev = username.trim()
-      if (nev !== user.username && (await User.findOne({ where: { username: nev } }))) {
-        return res.status(409).json({ error: 'Ez a felhasználónév már foglalt.' })
+      if (nev !== user.username && (await User.findOne({ where: { username: nev }, transaction }))) {
+        throw new HttpError(409, 'Ez a felhasználónév már foglalt.')
       }
       valtozas.username = nev
     }
 
     if (role !== undefined) {
       if (!Object.hasOwn(ROLE_PERMISSIONS, role)) {
-        return res.status(400).json({ error: `Ismeretlen szerepkör: ${role}` })
+        throw new HttpError(400, `Ismeretlen szerepkör: ${role}`)
       }
-      if (user.role === 'admin' && role !== 'admin' && (await adminSzam()) <= 1) {
-        return res.status(409).json({ error: 'Az utolsó admin szerepköre nem vehető el.' })
+      if (user.role === 'admin' && role !== 'admin' && (await adminSzam(transaction)) <= 1) {
+        throw new HttpError(409, 'Az utolsó admin szerepköre nem vehető el.')
       }
       valtozas.role = role
     }
 
-    await user.update(valtozas)
-    res.json({ user: publicUser(user) })
-  } catch (err) {
-    console.error(err)
-    res.status(500).json({ error: 'Adatbázis hiba' })
-  }
+    if (password !== undefined) {
+      if (typeof password !== 'string' || !password) throw new HttpError(400, 'A jelszó nem lehet üres.')
+      valtozas.password = password
+    }
+
+    await user.update(valtozas, { transaction })
+    if (valtozas.password !== undefined) {
+      await Token.destroy({ where: { userId: user.userId, token: { [Op.ne]: req.token.token } }, transaction })
+    }
+    return { user, valtozas }
+  })
+  await logAction(req, 'user_edit', `#${user.userId} ${user.username} (${Object.keys(valtozas).join(', ')})`)
+  res.json({ user: publicUser(user) })
 })
 
 // Felhasználó törlése
 // jog: user_delete
 // futtathatja: admin
 router.post('/users/:id/delete', requirePermission('user_delete'), async (req, res) => {
-  console.log(`Router got request to delete user with ID: ${req.params.id}`)
-  try {
-    const user = await User.findByPk(req.params.id)
-    if (!user) return res.status(404).json({ error: 'Nincs ilyen felhasználó.' })
+  const user = await withTransaction(async (transaction) => {
+    const user = await User.findByPk(req.params.id, { transaction })
+    if (!user) throw new HttpError(404, 'Nincs ilyen felhasználó.')
 
     if (user.username === req.user.username) {
-      return res.status(409).json({ error: 'Saját magadat nem törölheted.' })
+      throw new HttpError(409, 'Saját magadat nem törölheted.')
     }
-    if (user.role === 'admin' && (await adminSzam()) <= 1) {
-      return res.status(409).json({ error: 'Az utolsó admin nem törölhető.' })
+    if (user.role === 'admin' && (await adminSzam(transaction)) <= 1) {
+      throw new HttpError(409, 'Az utolsó admin nem törölhető.')
     }
 
-    await user.destroy()
-    res.json({ message: `A(z) ${user.username} felhasználó törölve.` })
-  } catch (err) {
-    console.error(err)
-    res.status(500).json({ error: 'Adatbázis hiba' })
-  }
+    await user.destroy({ transaction })
+    return user
+  })
+  await logAction(req, 'user_delete', `#${user.userId} ${user.username}`)
+  res.json({ message: `A(z) ${user.username} felhasználó törölve.` })
 })
 
 export default router

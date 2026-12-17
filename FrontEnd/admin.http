@@ -1,0 +1,813 @@
+# Manual API tests for the backend (BackEnd/server/server.js)
+# VS Code: install "REST Client" (humao.rest-client), then click "Send Request"
+# above a request. JetBrains IDEs run .http files out of the box.
+# Start the backend first:  cd BackEnd && npm start
+#
+# ADMIN szerepkör (admin): mindenhez van joga. A fájl a docs/userstory.md "Admin – profil" részét
+# követi: minden user story egy számozott rész (1–22), a user story sorrendjében, a fejlécben a
+# user storyban megadott végponttal. A vendég és a raktáros a saját funkcióit a saját tokenjével
+# hívja (a 403-as esetekkel együtt): vendeg.http, raktaros.http (ugyanebben a mappában).
+#
+# Mintaadatok: cd BackEnd && npm run seed   (újra létrehozza a database/database.sqlite fájlt)
+# Felhasználók: admin / admin, a többieké jelszo123:
+#   raktaros1, raktaros2 (raktáros) · vendeg1, vendeg2 (vendég) · menedzser1 (menedzser)
+#
+# A címekben a "-> 200" a várt válaszkód friss adatbázison (npm run seed után), ha a kéréseket
+# fentről lefelé futtatod. Minden rész önállóan is futtatható: amire egy rész hivatkozik, azt a
+# rész "előkészítés" kérése hozza létre (pl. a 8. részben a kiadandó megrendelést), ezért egy
+# részen belül fentről lefelé haladj. A "takarítás" kérések törlik a rész által létrehozott
+# tesztfelhasználót. A "# @name" jelölésű kérést mindig az előtt küldd el, hogy a válaszára
+# hivatkozó kérést elküldenéd, különben a REST Client a hivatkozást behelyettesítés nélkül küldi
+# el (ilyenkor jön pl. a "Hibás JSON a kérés törzsében." vagy az "Érvénytelen azonosító.").
+# A Problems panel "Request '...' has not been sent" üzenetei csak tájékoztatók (Info): azt jelzik,
+# hogy a hivatkozott "# @name" kérést ebben a VS Code munkamenetben még nem küldted el. Amint
+# elküldöd, eltűnnek; a VS Code újraindítása után újra megjelennek.
+# Ha a "# @name" kérést már elküldted, és a hivatkozás mégis behelyettesítés nélkül megy el, akkor
+# a fájl megváltozott, miközben nem volt megnyitva (pl. git pull után), és a REST Client még a
+# régi változat neveit ismeri. Ilyenkor: Ctrl+Shift+P → "Developer: Reload Window".
+
+# Alapból a helyi backendet hívja (indítás a BackEnd mappában: npm start). A 195.199.213.243:3023
+# szerveren még a régi backend fut: ott nincs pl. POST /api/items/types, így a newType-ra és a
+# többi "# @name" kérés válaszára hivatkozó kérések sem működnek. Ha a szerverre is felkerült az
+# új backend, a szerveres sor legyen aktív, és a localhost sor elé kerüljön # jel.
+@baseUrl = http://localhost:3000
+#@baseUrl = http://195.199.213.243:3023
+# Fix fejlesztői token: a backend induláskor létrehozza az admin felhasználóhoz (server.js, DEV_TOKEN)
+@token = 69420
+# Ha a login kérés (1. rész) által adott tokent akarod használni, futtasd a login kérést, és vedd ki
+# a # jelet a következő sor elől (ez felülírja a fenti 69420-at):
+#@token = {{login.response.body.$.token}}
+
+
+############################################################################
+#  1. BEJELENTKEZÉS  POST /api/login
+#  User story: A felhasználó bejelentkezik
+############################################################################
+
+### ---- bejelentkezés (role: admin) -> 200 ------------------------------------
+# A válaszban a token és a felhasználó adatai (a jelszó nélkül).
+# @name login
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "admin" }
+
+### ---- hibás jelszóval -> 401 ------------------------------------------------
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "rossz" }
+
+### ---- hiányzó adatokkal -> 400 ----------------------------------------------
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{ "username": "admin" }
+
+### ---- hibás JSON a törzsben -> 400 ------------------------------------------
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{ "username": "admin", }
+
+### ---- bejelentkezés nélkül (token nélkül) nem érhető el a készlet -> 401 ----
+GET {{baseUrl}}/api/stock
+
+### ---- érvénytelen tokennel -> 401 -------------------------------------------
+GET {{baseUrl}}/api/stock
+Authorization: Bearer nincs-ilyen-token
+
+
+############################################################################
+#  2. KÉSZLET LEKÉRDEZÉSE  GET /api/stock
+#  User story: A felhasználó lekérdezi a készletet
+#  (jog: stock_view)
+############################################################################
+
+### ---- készlet, raktárhelyenként -> 200 --------------------------------------
+GET {{baseUrl}}/api/stock
+Authorization: Bearer {{token}}
+
+### ---- szűrve: keresés (?q=), típus (?typeId=), hely (?location=) -> 200 -----
+# A ?q= a termék nevében, típusában és cikkszámában keres.
+GET {{baseUrl}}/api/stock?q=csavar&typeId=1&location=a-01
+Authorization: Bearer {{token}}
+
+### ---- hibás typeId -> 400 ---------------------------------------------------
+GET {{baseUrl}}/api/stock?typeId=abc
+Authorization: Bearer {{token}}
+
+### ---- hibás raktárhely -> 400 -----------------------------------------------
+GET {{baseUrl}}/api/stock?location=nagyon-hosszu
+Authorization: Bearer {{token}}
+
+
+############################################################################
+#  3. VÁSÁRLÓI ADATOK MEGTEKINTÉSE  GET /api/profiles/customers
+#  User story: A felhasználó a vásárló adatait megtekinti
+#  (jog: customer_data_view)
+############################################################################
+
+### ---- hasonló vásárlók keresése: név és e-mail -> 200 -----------------------
+# Query paraméterek: cegnev, nev, utca, adoszam, email, telefon, irsz, varos (legalább 2 karakter).
+# A találatok "egyezes" mezője mutatja, mely mezők egyeztek; a legtöbb egyezés van elöl.
+GET {{baseUrl}}/api/profiles/customers?nev=Nagy&email=nagy
+Authorization: Bearer {{token}}
+
+### ---- keresés cégnévre és telefonszámra: a több egyezés van elöl -> 200 -----
+GET {{baseUrl}}/api/profiles/customers?cegnev=kft&telefon=0662
+Authorization: Bearer {{token}}
+
+### ---- csak irányítószám és település: üres lista -> 200 ---------------------
+# Az irsz és a varos önmagában nem számít hasonlóságnak.
+GET {{baseUrl}}/api/profiles/customers?irsz=1111&varos=Budapest
+Authorization: Bearer {{token}}
+
+
+############################################################################
+#  4. VÁSÁRLÓI ADATOK RÖGZÍTÉSE  POST /api/profiles/customers/upload
+#  User story: A felhasználó a vásárló adatait rögzíti
+#  (jog: customer_data_create)
+############################################################################
+
+### ---- új vásárló -> 201 -----------------------------------------------------
+# Kötelező: nev, irsz, varos, email, telefon (6–11 számjegy); nem kötelező: cegnev, utca, adoszam.
+# Ismeretlen településnél a megye (megye) is kell, és a település felkerül a listára.
+POST {{baseUrl}}/api/profiles/customers/upload
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "cegnev": "Tisza Szerelő Bt.", "nev": "Varga Zoltán", "irsz": "6722", "varos": "Szeged", "utca": "Tisza Lajos körút 15.", "adoszam": "24681357-1-06", "email": "varga.zoltan@example.com", "telefon": "06302468135" }
+
+### ---- ismeretlen település megye nélkül -> 400 ------------------------------
+POST {{baseUrl}}/api/profiles/customers/upload
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "nev": "Varga Zoltán", "irsz": "7570", "varos": "Barcs", "email": "varga.zoltan@example.com", "telefon": "06302468135" }
+
+### ---- hibás e-mail cím -> 400 -----------------------------------------------
+POST {{baseUrl}}/api/profiles/customers/upload
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "nev": "Varga Zoltán", "irsz": "6722", "varos": "Szeged", "email": "varga.zoltan", "telefon": "06302468135" }
+
+### ---- hiányzó telefonszám -> 400 --------------------------------------------
+POST {{baseUrl}}/api/profiles/customers/upload
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "nev": "Varga Zoltán", "irsz": "6722", "varos": "Szeged", "email": "varga.zoltan@example.com" }
+
+
+############################################################################
+#  5. VÁSÁRLÓI MEGRENDELÉS RÖGZÍTÉSE  POST /api/purchase/customerbuy
+#  User story: A felhasználó a vásárló megrendelését rögzíti
+#  (jog: customer_order_create)
+############################################################################
+
+### ---- fizetési módok (a megrendeléshez) -> 200 ------------------------------
+GET {{baseUrl}}/api/purchase/paymentmethods
+Authorization: Bearer {{token}}
+
+### ---- megrendelés rögzítése (status: nyitott) -> 201 ------------------------
+# Csak a szabad készlet erejéig; a rendelt mennyiség a kiadásig foglalt. A teljesítés napja
+# (fulfillmentDate) alapból a mai nap, a fizetési határidő (dueDate) +8 nap (ÉÉÉÉ-HH-NN).
+POST {{baseUrl}}/api/purchase/customerbuy
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "customerId": 4, "paymentMethodId": 3, "items": [ { "productId": 22, "quantity": 4 }, { "productId": 21, "quantity": 2 } ] }
+
+### ---- több, mint a szabad készlet -> 409 ------------------------------------
+# A válasz "shortages" listája mutatja, miből mennyi rendelhető.
+POST {{baseUrl}}/api/purchase/customerbuy
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "customerId": 4, "items": [ { "productId": 23, "quantity": 1000 } ] }
+
+### ---- nem létező vásárlónak -> 400 ------------------------------------------
+POST {{baseUrl}}/api/purchase/customerbuy
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "customerId": 9999, "items": [ { "productId": 22, "quantity": 1 } ] }
+
+### ---- tételek nélkül -> 400 -------------------------------------------------
+POST {{baseUrl}}/api/purchase/customerbuy
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "customerId": 4, "items": [] }
+
+### ---- múltbeli teljesítési dátummal -> 400 ----------------------------------
+POST {{baseUrl}}/api/purchase/customerbuy
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "customerId": 4, "fulfillmentDate": "2020-01-01", "items": [ { "productId": 22, "quantity": 1 } ] }
+
+
+############################################################################
+#  6. VÁSÁRLÓI MEGRENDELÉSEK MEGTEKINTÉSE  GET /api/purchase/customerbuy
+#  User story: A felhasználó vásárlói megrendeléseket megtekint
+#  (jog: customer_order_view)
+############################################################################
+
+### ---- vásárlói megrendelések (a legújabb elöl) -> 200 -----------------------
+GET {{baseUrl}}/api/purchase/customerbuy
+Authorization: Bearer {{token}}
+
+### ---- szűrve vásárlóra és állapotra -> 200 ----------------------------------
+# status: nyitott | reszben_kiadva | kiadva
+GET {{baseUrl}}/api/purchase/customerbuy?customerId=4&status=reszben_kiadva
+Authorization: Bearer {{token}}
+
+### ---- ismeretlen állapot -> 400 ---------------------------------------------
+GET {{baseUrl}}/api/purchase/customerbuy?status=torolve
+Authorization: Bearer {{token}}
+
+### ---- egy megrendelés a tételeivel -> 200 -----------------------------------
+GET {{baseUrl}}/api/purchase/customerbuy/17
+Authorization: Bearer {{token}}
+
+### ---- nem létező megrendelés -> 404 -----------------------------------------
+GET {{baseUrl}}/api/purchase/customerbuy/9999
+Authorization: Bearer {{token}}
+
+### ---- hibás azonosító -> 400 ------------------------------------------------
+GET {{baseUrl}}/api/purchase/customerbuy/abc
+Authorization: Bearer {{token}}
+
+
+############################################################################
+#  7. KIADÁSRA VÁRÓ MEGRENDELÉSEK MEGTEKINTÉSE  GET /api/purchase/customerbuy/pending
+#  User story: A felhasználó látja a kiadásra váró megrendeléseket
+#  (jog: pending_orders_view)
+############################################################################
+
+### ---- kiadásra váró megrendelések (a legrégebbi elöl) -> 200 ----------------
+# Azok a megrendelések, amelyeknek van még ki nem adott tétele.
+GET {{baseUrl}}/api/purchase/customerbuy/pending
+Authorization: Bearer {{token}}
+
+
+############################################################################
+#  8. ÁRU KIADÁS RÖGZÍTÉSE  POST /api/stock/moveout
+#  User story: A felhasználó áru kiadást rögzít
+#  (jog: goods_issue_create)
+############################################################################
+
+### ---- előkészítés: a megrendelés, amelyet ez a rész kiad -> 201 -------------
+# @name issueOrder
+POST {{baseUrl}}/api/purchase/customerbuy
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "customerId": 5, "paymentMethodId": 1, "items": [ { "productId": 31, "quantity": 6 }, { "productId": 26, "quantity": 2 } ] }
+
+### ---- részleges kiadás (a megrendelés: reszben_kiadva) -> 201 ---------------
+# location nélkül először a termék alapértelmezett helyéről fogy.
+POST {{baseUrl}}/api/stock/moveout
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "orderId": {{issueOrder.response.body.$.order.id}}, "items": [ { "productId": 31, "quantity": 6 } ] }
+
+### ---- több, mint a tétel még kiadható mennyisége -> 409 ---------------------
+POST {{baseUrl}}/api/stock/moveout
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "orderId": {{issueOrder.response.body.$.order.id}}, "items": [ { "productId": 26, "quantity": 5 } ] }
+
+### ---- a maradék kiadása, megadott helyről (a megrendelés: kiadva) -> 201 ----
+POST {{baseUrl}}/api/stock/moveout
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "orderId": {{issueOrder.response.body.$.order.id}}, "items": [ { "productId": 26, "quantity": 2, "location": "E-05" } ] }
+
+### ---- már teljesen kiadott tétel -> 409 -------------------------------------
+POST {{baseUrl}}/api/stock/moveout
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "orderId": {{issueOrder.response.body.$.order.id}}, "items": [ { "productId": 31, "quantity": 1 } ] }
+
+### ---- a megrendelésben nem szereplő termék -> 400 ---------------------------
+POST {{baseUrl}}/api/stock/moveout
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "orderId": {{issueOrder.response.body.$.order.id}}, "items": [ { "productId": 1, "quantity": 1 } ] }
+
+### ---- kiadás megrendelés nélkül -> 400 --------------------------------------
+POST {{baseUrl}}/api/stock/moveout
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "items": [ { "productId": 31, "quantity": 1 } ] }
+
+
+############################################################################
+#  9. ÁRU ÁTVÉTEL RÖGZÍTÉSE  POST /api/stock/movein
+#  User story: A felhasználó áru átvételt rögzít
+#  (jog: goods_receipt_create)
+############################################################################
+
+### ---- előkészítés: beszerzési rendelés, amelyet ez a rész átvesz -> 201 -----
+# @name receiptPurchase
+POST {{baseUrl}}/api/purchase
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "items": [ { "productId": 12, "quantity": 10 } ] }
+
+### ---- a rendelt áru átvétele -> 201 -----------------------------------------
+# A mennyiség a legrégebbi nyitott beszerzési rendelés(ek)hez kerül: friss adatbázison a #12-es
+# terméknek csak az előző kérés rendelése nyitott. location nélkül a termék alapértelmezett
+# helyére (a #12-es: C-02).
+POST {{baseUrl}}/api/stock/movein
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "items": [ { "productId": 12, "quantity": 10 } ] }
+
+### ---- ellenőrzés: a beszerzési rendelés átvett (status: atveve) -> 200 ------
+GET {{baseUrl}}/api/purchase/{{receiptPurchase.response.body.$.purchase.id}}
+Authorization: Bearer {{token}}
+
+### ---- hibás raktárhellyel -> 400 --------------------------------------------
+POST {{baseUrl}}/api/stock/movein
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "items": [ { "productId": 12, "quantity": 5, "location": "túl-hosszú" } ] }
+
+### ---- hibás mennyiséggel -> 400 ---------------------------------------------
+POST {{baseUrl}}/api/stock/movein
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "items": [ { "productId": 12, "quantity": 0 } ] }
+
+### ---- nem létező termék -> 400 ----------------------------------------------
+POST {{baseUrl}}/api/stock/movein
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "items": [ { "productId": 9999, "quantity": 1 } ] }
+
+
+############################################################################
+#  10. RAKTÁRBAN LÉVŐ ÁRU MOZGATÁSÁNAK RÖGZÍTÉSE  POST /api/stock/movement
+#  User story: A felhasználó a raktárban lévő áru mozgatását rögzíti
+#  (jog: goods_movement_create)
+############################################################################
+
+### ---- áru mozgatása új helyre -> 201 ----------------------------------------
+# A teljes készlet nem változik, csak a raktárhelyek közötti megoszlása.
+POST {{baseUrl}}/api/stock/movement
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "productId": 29, "quantity": 10, "fromLocation": "F-02", "toLocation": "R-05" }
+
+### ---- visszamozgatás: az R-05 hely kiürül, ezért megszűnik -> 201 -----------
+POST {{baseUrl}}/api/stock/movement
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "productId": 29, "quantity": 10, "fromLocation": "R-05", "toLocation": "F-02" }
+
+### ---- több, mint ami a forráshelyen van -> 409 ------------------------------
+POST {{baseUrl}}/api/stock/movement
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "productId": 29, "quantity": 1000, "fromLocation": "F-02", "toLocation": "R-05" }
+
+### ---- azonos forrás és cél -> 400 -------------------------------------------
+POST {{baseUrl}}/api/stock/movement
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "productId": 29, "quantity": 1, "fromLocation": "F-02", "toLocation": "f-02" }
+
+### ---- hiányzó cél hely -> 400 -----------------------------------------------
+POST {{baseUrl}}/api/stock/movement
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "productId": 29, "quantity": 1, "fromLocation": "F-02" }
+
+
+############################################################################
+#  11. TERMÉKEK LISTÁJÁNAK MÓDOSÍTÁSA  POST /api/items/:id
+#  User story: A felhasználó módosítja a termékek listáját
+#  (jog: product_list_edit; új termék: POST /api/items, törlés: POST /api/items/:id/delete)
+############################################################################
+
+### ---- új termék -> 201 ------------------------------------------------------
+# A készlet 0; áru átvétellel kerül a raktárba. price = beszerzési ár (Ft), typeId 8 = Vízszerelés
+# @name newItem
+POST {{baseUrl}}/api/items
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Zuhanyfej {{$timestamp}}", "price": 3490, "typeId": 8, "storageplace": "F-07" }
+
+### ---- termék módosítása -> 200 ----------------------------------------------
+POST {{baseUrl}}/api/items/{{newItem.response.body.$.item.id}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "price": 3590 }
+
+### ---- nem létező termék módosítása -> 404 -----------------------------------
+POST {{baseUrl}}/api/items/9999
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "price": 3590 }
+
+### ---- termék foglalt névvel -> 409 ------------------------------------------
+POST {{baseUrl}}/api/items
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Kalapács 500 g", "price": 2490 }
+
+### ---- termék hibás árral -> 400 ---------------------------------------------
+POST {{baseUrl}}/api/items
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Próba termék", "price": -5 }
+
+### ---- termék törlése (nincs készlete, nem szerepelt bizonylaton) -> 200 -----
+POST {{baseUrl}}/api/items/{{newItem.response.body.$.item.id}}/delete
+Authorization: Bearer {{token}}
+
+### ---- készleten lévő termék törlése -> 409 ----------------------------------
+POST {{baseUrl}}/api/items/1/delete
+Authorization: Bearer {{token}}
+
+
+############################################################################
+#  12. TERMÉKTÍPUSOK LISTÁJÁNAK MÓDOSÍTÁSA  POST /api/items/types/:id
+#  User story: A felhasználó módosítja a terméktípusok listáját
+#  (jog: product_type_list_edit; új típus: POST /api/items/types,
+#   törlés: POST /api/items/types/:id/delete)
+############################################################################
+
+### ---- új terméktípus -> 201 -------------------------------------------------
+# profitkey = haszonkulcs (0.3 = 30%), 0 és 10 között
+# @name newType
+POST {{baseUrl}}/api/items/types
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Fürdő {{$timestamp}}", "profitkey": 0.3 }
+
+### ---- terméktípus módosítása -> 200 -----------------------------------------
+POST {{baseUrl}}/api/items/types/{{newType.response.body.$.type.id}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "profitkey": 0.32 }
+
+### ---- hibás haszonkulccsal -> 400 -------------------------------------------
+POST {{baseUrl}}/api/items/types/{{newType.response.body.$.type.id}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "profitkey": -1 }
+
+### ---- nem létező terméktípus módosítása -> 404 ------------------------------
+POST {{baseUrl}}/api/items/types/9999
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "profitkey": 0.32 }
+
+### ---- terméktípus foglalt névvel -> 409 -------------------------------------
+POST {{baseUrl}}/api/items/types
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "name": "Kötőelemek", "profitkey": 0.4 }
+
+### ---- típus törlése, amíg termék tartozik hozzá -> 409 ----------------------
+POST {{baseUrl}}/api/items/types/1/delete
+Authorization: Bearer {{token}}
+
+### ---- terméktípus törlése -> 200 --------------------------------------------
+POST {{baseUrl}}/api/items/types/{{newType.response.body.$.type.id}}/delete
+Authorization: Bearer {{token}}
+
+
+############################################################################
+#  13. RAKTÁRBA RENDELHETŐ TERMÉKEK MEGTEKINTÉSE  GET /api/purchase/products
+#  User story: A felhasználó a raktárba rendelhető termékeket megtekinti
+#  (jog: product_order_to_warehouse)
+############################################################################
+
+### ---- rendelhető termékek (készlet, foglalt, szabad, már megrendelt) -> 200
+GET {{baseUrl}}/api/purchase/products
+Authorization: Bearer {{token}}
+
+
+############################################################################
+#  14. TERMÉK RENDELÉSE A RAKTÁRBA  POST /api/purchase
+#  User story: A felhasználó terméket rendel a raktárba
+#  (jog: product_order_to_warehouse)
+############################################################################
+
+### ---- termék rendelése a raktárba (status: rendelve) -> 201 -----------------
+# Az egységár a termék aktuális beszerzési ára. A rendelt áru átvétele: 9. rész.
+POST {{baseUrl}}/api/purchase
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "items": [ { "productId": 10, "quantity": 20 } ] }
+
+### ---- rendelés tételek nélkül -> 400 ----------------------------------------
+POST {{baseUrl}}/api/purchase
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "items": [] }
+
+### ---- rendelés nem létező termékre -> 400 -----------------------------------
+POST {{baseUrl}}/api/purchase
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "items": [ { "productId": 9999, "quantity": 1 } ] }
+
+### ---- rendelés hibás mennyiséggel -> 400 ------------------------------------
+POST {{baseUrl}}/api/purchase
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "items": [ { "productId": 10, "quantity": -3 } ] }
+
+### ---- ellenőrzés: beszerzési rendelések (a legújabb elöl) -> 200 ------------
+GET {{baseUrl}}/api/purchase
+Authorization: Bearer {{token}}
+
+
+############################################################################
+#  15. FELHASZNÁLÓK ADATAINAK MEGTEKINTÉSE  GET /api/profiles/users
+#  User story: A felhasználó a többi felhasználó adatait megtekinti
+#  (jog: user_view)
+############################################################################
+
+### ---- felhasználók listája (a jelszavak nélkül) -> 200 ----------------------
+GET {{baseUrl}}/api/profiles/users
+Authorization: Bearer {{token}}
+
+
+############################################################################
+#  16. ÚJ FELHASZNÁLÓ REGISZTRÁLÁSA  POST /api/profiles/users/register
+#  User story: A felhasználó új felhasználót regisztrál
+#  (jog: user_register)
+############################################################################
+
+### ---- új felhasználó (a jelszó sima szövegként kerül az adatbázisba) -> 201
+# role: guest (vendég, ez az alapértelmezett) | warehouse (raktáros) | admin
+# @name newUser
+POST {{baseUrl}}/api/profiles/users/register
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "username": "teszt{{$timestamp}}", "password": "jelszo123", "role": "guest" }
+
+### ---- az új felhasználó be tud jelentkezni (role: guest) -> 200 -------------
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{ "username": "{{newUser.response.body.$.user.username}}", "password": "jelszo123" }
+
+### ---- foglalt felhasználónév -> 409 -----------------------------------------
+POST {{baseUrl}}/api/profiles/users/register
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "username": "admin", "password": "valami" }
+
+### ---- ismeretlen szerepkör -> 400 -------------------------------------------
+POST {{baseUrl}}/api/profiles/users/register
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "username": "valaki", "password": "valami", "role": "fonok" }
+
+### ---- hiányzó jelszó -> 400 -------------------------------------------------
+POST {{baseUrl}}/api/profiles/users/register
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "username": "valaki" }
+
+### ---- takarítás: a tesztfelhasználó törlése -> 200 --------------------------
+POST {{baseUrl}}/api/profiles/users/{{newUser.response.body.$.user.userId}}/delete
+Authorization: Bearer {{token}}
+
+
+############################################################################
+#  17. FELHASZNÁLÓ TÖRLÉSE  POST /api/profiles/users/:id/delete
+#  User story: A felhasználó felhasználót töröl
+#  (jog: user_delete)
+############################################################################
+
+### ---- előkészítés: a felhasználó, akit ez a rész töröl -> 201 ---------------
+# @name deleteUser
+POST {{baseUrl}}/api/profiles/users/register
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "username": "torlendo{{$timestamp}}", "password": "jelszo123", "role": "warehouse" }
+
+### ---- felhasználó törlése -> 200 --------------------------------------------
+POST {{baseUrl}}/api/profiles/users/{{deleteUser.response.body.$.user.userId}}/delete
+Authorization: Bearer {{token}}
+
+### ---- a már törölt felhasználó újbóli törlése -> 404 ------------------------
+POST {{baseUrl}}/api/profiles/users/{{deleteUser.response.body.$.user.userId}}/delete
+Authorization: Bearer {{token}}
+
+### ---- saját magad törlése -> 409 --------------------------------------------
+POST {{baseUrl}}/api/profiles/users/1/delete
+Authorization: Bearer {{token}}
+
+### ---- hibás azonosító -> 400 ------------------------------------------------
+POST {{baseUrl}}/api/profiles/users/abc/delete
+Authorization: Bearer {{token}}
+
+
+############################################################################
+#  18. FELHASZNÁLÓ ADATAINAK MÓDOSÍTÁSA  POST /api/profiles/users/:id
+#  User story: A felhasználó felhasználót módosít
+#  (jog: user_edit)
+############################################################################
+
+### ---- előkészítés: a felhasználó, akit ez a rész módosít -> 201 -------------
+# @name editUser
+POST {{baseUrl}}/api/profiles/users/register
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "username": "modosit{{$timestamp}}", "password": "jelszo123", "role": "guest" }
+
+### ---- előkészítés: bejelentkezés a felhasználóval -> 200 --------------------
+# @name editUserLogin
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{ "username": "{{editUser.response.body.$.user.username}}", "password": "jelszo123" }
+
+### ---- felhasználó módosítása: szerepkör és jelszó -> 200 --------------------
+# Módosítható: username, role, password. Jelszócsere után a felhasználó többi tokenje érvényét veszti.
+POST {{baseUrl}}/api/profiles/users/{{editUser.response.body.$.user.userId}}
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "role": "warehouse", "password": "ujjelszo456" }
+
+### ---- a jelszócsere előtti token már érvénytelen -> 401 ---------------------
+GET {{baseUrl}}/api/stock
+Authorization: Bearer {{editUserLogin.response.body.$.token}}
+
+### ---- bejelentkezés az új jelszóval (role: warehouse) -> 200 ----------------
+POST {{baseUrl}}/api/login
+Content-Type: application/json
+
+{ "username": "{{editUser.response.body.$.user.username}}", "password": "ujjelszo456" }
+
+### ---- az utolsó admin nem fokozható le -> 409 -------------------------------
+POST {{baseUrl}}/api/profiles/users/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "role": "guest" }
+
+### ---- nem létező felhasználó módosítása -> 404 ------------------------------
+POST {{baseUrl}}/api/profiles/users/9999
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "role": "guest" }
+
+### ---- takarítás: a tesztfelhasználó törlése -> 200 --------------------------
+POST {{baseUrl}}/api/profiles/users/{{editUser.response.body.$.user.userId}}/delete
+Authorization: Bearer {{token}}
+
+
+############################################################################
+#  19. TEVÉKENYSÉGI NAPLÓ MEGTEKINTÉSE  GET /api/activity
+#  User story: A felhasználó megtekinti a tevékenységi naplót
+#  (jog: activity_log_view)
+############################################################################
+
+### ---- napló (a legújabb elöl, lapozva) -> 200 -------------------------------
+GET {{baseUrl}}/api/activity
+Authorization: Bearer {{token}}
+
+### ---- szűrve: művelet, lapozás -> 200 ---------------------------------------
+GET {{baseUrl}}/api/activity?action=customer_order_create&page=1&limit=5
+Authorization: Bearer {{token}}
+
+### ---- szűrve: felhasználó és időszak -> 200 ---------------------------------
+GET {{baseUrl}}/api/activity?user=raktaros1&from=2026-11-01&to=2026-11-30
+Authorization: Bearer {{token}}
+
+### ---- hibás dátummal -> 400 -------------------------------------------------
+GET {{baseUrl}}/api/activity?from=tegnap
+Authorization: Bearer {{token}}
+
+
+############################################################################
+#  20. STATISZTIKAI ADATOK MEGTEKINTÉSE  GET /api/statistics
+#  User story: A felhasználó statisztikai adatokat megtekint
+#  (jog: statistics_manage)
+############################################################################
+
+### ---- statisztikák (teljes időszak) -> 200 ----------------------------------
+GET {{baseUrl}}/api/statistics
+Authorization: Bearer {{token}}
+
+### ---- statisztikák egy időszakra -> 200 -------------------------------------
+GET {{baseUrl}}/api/statistics?from=2026-10-01&to=2026-10-31
+Authorization: Bearer {{token}}
+
+### ---- hibás dátummal -> 400 -------------------------------------------------
+GET {{baseUrl}}/api/statistics?from=2026-11-31
+Authorization: Bearer {{token}}
+
+
+############################################################################
+#  21. KIMUTATÁSOK KÉSZÍTÉSE  POST /api/statistics/reports
+#  User story: A felhasználó kimutatásokat készít
+#  (jog: statistics_manage)
+############################################################################
+
+### ---- új kimutatás (type: sales | stock | purchase | customers) -> 201 ------
+# from, to: ÉÉÉÉ-HH-NN, mindkettő elhagyható. Az elkészült kimutatás mentésre kerül.
+POST {{baseUrl}}/api/statistics/reports
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "type": "sales", "from": "2026-11-01", "to": "2026-11-30" }
+
+### ---- vásárlói kimutatás -> 201 ---------------------------------------------
+POST {{baseUrl}}/api/statistics/reports
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "type": "customers", "from": "2026-09-01", "to": "2026-12-31" }
+
+### ---- ismeretlen kimutatás típus -> 400 -------------------------------------
+POST {{baseUrl}}/api/statistics/reports
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "type": "fizetes" }
+
+### ---- hibás dátummal -> 400 -------------------------------------------------
+POST {{baseUrl}}/api/statistics/reports
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{ "type": "stock", "to": "2026-02-30" }
+
+
+############################################################################
+#  22. KIMUTATÁSOK MEGTEKINTÉSE  GET /api/statistics/reports
+#  User story: A felhasználó kimutatásokat megtekint
+#  (jog: statistics_manage)
+############################################################################
+
+### ---- kimutatások listája (a tartalmuk nélkül) -> 200 -----------------------
+GET {{baseUrl}}/api/statistics/reports
+Authorization: Bearer {{token}}
+
+### ---- típusra szűrve -> 200 -------------------------------------------------
+GET {{baseUrl}}/api/statistics/reports?type=stock
+Authorization: Bearer {{token}}
+
+### ---- ismeretlen típusra szűrve -> 400 --------------------------------------
+GET {{baseUrl}}/api/statistics/reports?type=fizetes
+Authorization: Bearer {{token}}
+
+### ---- egy kimutatás a teljes tartalmával -> 200 -----------------------------
+GET {{baseUrl}}/api/statistics/reports/1
+Authorization: Bearer {{token}}
+
+### ---- nem létező kimutatás -> 404 -------------------------------------------
+GET {{baseUrl}}/api/statistics/reports/9999
+Authorization: Bearer {{token}}
